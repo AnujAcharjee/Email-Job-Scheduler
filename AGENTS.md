@@ -9,6 +9,7 @@ A distributed email scheduling and dispatch system built as a TypeScript Turbore
 - **`apps/api`**: Express.js REST API server (persists email records, enqueues BullMQ jobs, serves dashboard).
 - **`apps/worker`**: BullMQ background worker (consumes email jobs, enforces sender rate limits/delays, sends via Ethereal SMTP, sends Slack alerts on failures/events).
 - **`packages/db`**: Relational database schema, migrations, and shared data access layer.
+- **`packages/redis`**: Shared Redis client configuration using ioredis (configured for BullMQ and worker limits).
 - **`packages/queue`**: Shared BullMQ & Redis connection configuration, queue definitions, and job payloads.
 - **`packages/types`**: Shared TypeScript types, interfaces, and enums.
 - **`packages/ui`**: Shared UI component library.

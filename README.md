@@ -11,6 +11,7 @@ A distributed email scheduling and dispatch system built as a TypeScript Turbore
 
 ### Shared Packages (`packages/`)
 - **`packages/db`**: Relational database schema, migrations, and shared data access layer.
+- **`packages/redis`**: Shared Redis client connection configuration (ioredis).
 - **`packages/queue`**: Shared BullMQ & Redis connection configuration, queue definitions, and job payloads.
 - **`packages/types`**: Shared TypeScript types, interfaces, and enums.
 - **`packages/ui`**: Shared UI component library.
