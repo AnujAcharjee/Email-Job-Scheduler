@@ -18,6 +18,7 @@
     "tsx": "^4.23.15"
   },
   "dependencies": {
+    "@elastic/elasticsearch": "^9.5.1",
     "@repo/db": "^0.0.0",
     "@repo/queue": "^0.0.0",
     "@repo/types": "^0.0.0",

@@ -9,5 +9,7 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+  elasticsearchNode: process.env.ELASTICSEARCH_NODE || "http://localhost:9200",
+  elasticsearchIndex: process.env.ELASTICSEARCH_INDEX || "emails",
   isProduction: process.env.NODE_ENV === "production",
 };

@@ -8,6 +8,7 @@ import { emailsRouter } from "./routes/emails.js";
 import { slackRouter } from "./routes/slack.js";
 import { queueRouter } from "./routes/queue.js";
 import { templatesRouter } from "./routes/templates.js";
+import { elasticsearchService } from "./services/elasticsearch.js";
 
 const app = express();
 
@@ -86,8 +87,9 @@ app.use("/templates", templatesRouter);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-app.listen(config.port, () => {
+app.listen(config.port, async () => {
   console.log(`[api] Server running on http://localhost:${config.port}`);
+  await elasticsearchService.initIndex();
 });
 
 export default app;

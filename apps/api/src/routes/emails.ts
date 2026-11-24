@@ -11,6 +11,7 @@ import {
   or,
 } from "@repo/db";
 import { createEmailQueue } from "@repo/queue";
+import { elasticsearchService } from "../services/elasticsearch.js";
 import {
   ScheduleEmailRequestSchema,
   BulkScheduleEmailRequestSchema,
@@ -189,6 +190,21 @@ emailsRouter.post("/schedule", requireAuth, async (req: Request, res: Response):
       .set({ jobId: job.id })
       .where(eq(emails.id, emailRecord.id));
 
+    // 4. Index scheduled email into Elasticsearch
+    await elasticsearchService.indexEmail({
+      emailId: emailRecord.id,
+      userId: emailRecord.userId,
+      senderId: emailRecord.senderId,
+      senderEmail: emailRecord.senderEmail,
+      recipient: emailRecord.recipient,
+      subject: emailRecord.subject,
+      bodySnippet: emailRecord.body.slice(0, 300),
+      status: emailRecord.status as any,
+      scheduledAt: emailRecord.scheduledAt,
+      metadata: emailRecord.metadata as Record<string, any>,
+      indexedAt: new Date().toISOString(),
+    });
+
     res.status(201).json({
       success: true,
       message: delay > 0 ? "Email scheduled successfully" : "Email queued for dispatch",
@@ -267,6 +283,19 @@ emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Respo
         );
 
         await db.update(emails).set({ jobId: job.id }).where(eq(emails.id, emailRecord.id));
+        await elasticsearchService.indexEmail({
+          emailId: emailRecord.id,
+          userId: emailRecord.userId,
+          senderId: emailRecord.senderId,
+          senderEmail: emailRecord.senderEmail,
+          recipient: emailRecord.recipient,
+          subject: emailRecord.subject,
+          bodySnippet: emailRecord.body.slice(0, 300),
+          status: emailRecord.status as any,
+          scheduledAt: emailRecord.scheduledAt,
+          metadata: emailRecord.metadata as Record<string, any>,
+          indexedAt: new Date().toISOString(),
+        });
         scheduledResults.push({ id: emailRecord.id, recipient: emailRecord.recipient, jobId: job.id });
       }
     }
@@ -371,6 +400,27 @@ emailsRouter.get("/search", requireAuth, async (req: Request, res: Response): Pr
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
 
+    // 1. Try Elasticsearch full-text fuzzy search first if query string is present
+    if (search) {
+      const esHits = await elasticsearchService.searchEmails(req.user!.id, search);
+      if (esHits && esHits.length > 0) {
+        res.status(200).json({
+          success: true,
+          source: "elasticsearch",
+          query: search,
+          data: esHits,
+          pagination: {
+            page: 1,
+            limit: esHits.length,
+            total: esHits.length,
+            totalPages: 1,
+          },
+        });
+        return;
+      }
+    }
+
+    // 2. Fallback to PostgreSQL ILIKE search
     const result = await fetchUserEmails(req.user!.id, {
       search,
       page,
@@ -379,6 +429,7 @@ emailsRouter.get("/search", requireAuth, async (req: Request, res: Response): Pr
 
     res.status(200).json({
       success: true,
+      source: "postgresql",
       query: search || "",
       ...result,
     });
