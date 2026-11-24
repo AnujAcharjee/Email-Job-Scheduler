@@ -29,14 +29,20 @@ A distributed, reliable email scheduling and dispatch system built with Node.js,
 * **Configurable Worker Concurrency**:
   * Controlled via the `WORKER_CONCURRENCY` environment variable (default: `5`).
   * Inside a single worker process, BullMQ processes up to N asynchronous jobs in parallel, matching network I/O throughput to SMTP capacity without overwhelming local or remote resources.
-* **Sender-Level Rate Limiting**:
-  * Tracks hourly email volume on a per-sender basis using a Redis sliding-window algorithm (`ratelimit:sender:<id>:window:<hour>`).
-  * Default sender limit is set to 50 emails per hour (customizable per sender in the database).
-* **Automatic Rescheduling on Limit Exhaustion**:
-  * If a sender reaches their hourly quota, the worker does not drop or fail the job.
-  * The rate limiter calculates the remaining milliseconds until the next hourly quota window resets and automatically reschedules the job in BullMQ with `delay = remainingMs`.
+* **Inter-Email Delay (Provider Pacing)**:
+  * Tracks `last_sent:sender:<senderId>` in Redis.
+  * If the elapsed time since the sender's last dispatch is less than `minDelayMs`, the worker asynchronously waits for `(minDelayMs - elapsed)` before dispatching.
+* **Sender-Level Rate Limiting (Tumbling Hour Window)**:
+  * Tracks hourly volume per sender using atomic Redis counters keyed by UTC hour: `ratelimit:sender:<senderId>:YYYY-MM-DDTHH` (with a 2-hour TTL).
+  * Safe across multiple distributed workers via atomic `INCR` and `GET`.
+* **Automatic Rescheduling & RemainingMs Math (Zero Job Dropping)**:
+  * When a sender reaches their hourly quota (`currentCount >= hourlyLimit`), the job is never dropped or failed.
+  * **RemainingMs Algorithm**: The worker calculates exact milliseconds until the top of the next UTC hour (`:00:00`):
+    $$\text{remainingMs} = (60 - \text{minutes} - 1) \times 60000 + (60 - \text{seconds} - 1) \times 1000 + (1000 - \text{ms}) + 5000\text{ (buffer)}$$
+  * Re-enqueues into BullMQ with `{ delay: remainingMs }` and updates PostgreSQL status to `RATE_LIMITED`.
+  * When the delay elapses, BullMQ automatically promotes the job from `delayed` to `waiting` with a fresh hourly counter starting at `0`.
 * **Slack Alert Notifications**:
-  * When a sender hits their rate limit or a job exhausts its retry attempts, the worker automatically fires an alert payload to configured Slack webhook URLs.
+  * When a sender hits their rate limit or a job exhausts its retry attempts, the worker automatically fires an alert payload to configured Slack webhook URLs (with Redis-backed deduplication per window).
 
 ---
 
