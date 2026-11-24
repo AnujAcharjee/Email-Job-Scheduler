@@ -2,9 +2,12 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema/index.js";
 
-const connectionString =
+const rawUrl =
   process.env.DATABASE_URL ||
-  "postgresql://postgres:postgrespassword@localhost:5432/email_scheduler?schema=public";
+  "postgresql://postgres:postgrespassword@localhost:5432/email_scheduler";
+
+// Strip ?schema=... parameter if present (Prisma convention causes Postgres GUC error in postgres-js)
+const connectionString = rawUrl.replace(/[?&]schema=[^&]+/, "").replace(/\?$/, "");
 
 // Connection pool for queries across apps and background workers
 const client = postgres(connectionString, {
