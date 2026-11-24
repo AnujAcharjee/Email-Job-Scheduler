@@ -7,6 +7,8 @@ import {
   and,
   desc,
   count,
+  ilike,
+  or,
 } from "@repo/db";
 import { createEmailQueue } from "@repo/queue";
 import {
@@ -43,7 +45,7 @@ function calculateJobDelay(scheduledAt?: string | null, delayMs?: number | null)
  */
 async function fetchUserEmails(
   userId: string,
-  filter: { status?: EmailStatus | null; page?: number; limit?: number }
+  filter: { status?: EmailStatus | null; search?: string | null; page?: number; limit?: number }
 ) {
   const page = filter.page || 1;
   const limit = filter.limit || 20;
@@ -52,6 +54,17 @@ async function fetchUserEmails(
   const conditions = [eq(emails.userId, userId)];
   if (filter.status) {
     conditions.push(eq(emails.status, filter.status));
+  }
+  if (filter.search && filter.search.trim().length > 0) {
+    const term = `%${filter.search.trim()}%`;
+    conditions.push(
+      or(
+        ilike(emails.recipient, term),
+        ilike(emails.senderEmail, term),
+        ilike(emails.subject, term),
+        ilike(emails.body, term)
+      )!
+    );
   }
 
   const [items, countResult] = await Promise.all([
@@ -318,7 +331,7 @@ emailsRouter.get("/stats", requireAuth, async (req: Request, res: Response): Pro
 
 /**
  * GET /emails
- * Lists emails for user with pagination and optional status filter
+ * Lists emails for user with pagination and optional status & search filter
  */
 emailsRouter.get("/", requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -331,9 +344,10 @@ emailsRouter.get("/", requireAuth, async (req: Request, res: Response): Promise<
       return;
     }
 
-    const { status, page, limit } = validation.data;
+    const { status, search, page, limit } = validation.data;
     const result = await fetchUserEmails(req.user!.id, {
       status: (status as EmailStatus) || null,
+      search: search || null,
       page,
       limit,
     });
@@ -344,6 +358,32 @@ emailsRouter.get("/", requireAuth, async (req: Request, res: Response): Promise<
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || "Failed to list emails" });
+  }
+});
+
+/**
+ * GET /emails/search
+ * Explicit search endpoint (alias for searching across subject, recipient, body, sender)
+ */
+emailsRouter.get("/search", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const search = typeof req.query.q === "string" ? req.query.q : typeof req.query.search === "string" ? req.query.search : undefined;
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+
+    const result = await fetchUserEmails(req.user!.id, {
+      search,
+      page,
+      limit,
+    });
+
+    res.status(200).json({
+      success: true,
+      query: search || "",
+      ...result,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Search failed" });
   }
 });
 
