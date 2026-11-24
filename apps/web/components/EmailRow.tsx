@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Star, Clock } from "lucide-react";
+import { Star } from "lucide-react";
+import { Badge } from "@repo/ui";
 import type { EmailRecord } from "../lib/api";
 
 interface EmailRowProps {
@@ -42,32 +43,17 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
           <span className="text-gray-700 font-medium">{email.recipient}</span>
         </div>
 
-        {/* Status Badge */}
+        {/* Status Badge from @repo/ui */}
         <div className="shrink-0">
           {isScheduled && (
-            <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/70">
-              <Clock className="w-3 h-3 text-amber-600 mr-0.5" />
-              <span>{formatBadgeTime(email.scheduledAt)}</span>
-            </span>
+            <Badge variant="scheduled" time={formatBadgeTime(email.scheduledAt)} />
           )}
 
-          {isSent && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-gray-100 text-gray-700">
-              Sent
-            </span>
-          )}
+          {isSent && <Badge variant="sent">Sent</Badge>}
 
-          {isFailed && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200">
-              Failed
-            </span>
-          )}
+          {isFailed && <Badge variant="failed">Failed</Badge>}
 
-          {isRateLimited && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-orange-50 text-orange-700 border border-orange-200">
-              Rate Limited
-            </span>
-          )}
+          {isRateLimited && <Badge variant="rate_limited">Rate Limited</Badge>}
         </div>
 
         {/* Subject & Preview Snippet */}

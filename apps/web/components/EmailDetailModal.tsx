@@ -7,10 +7,8 @@ import {
   Trash2,
   ExternalLink,
   Archive,
-  CheckCircle,
-  AlertCircle,
-  Clock,
 } from "lucide-react";
+import { Badge } from "@repo/ui";
 import type { EmailRecord } from "../lib/api";
 
 interface EmailDetailModalProps {
@@ -103,22 +101,13 @@ export function EmailDetailModal({ email, onBack }: EmailDetailModalProps) {
             </span>
             <div className="mt-1">
               {email.status === "SENT" && (
-                <span className="inline-flex items-center text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  <CheckCircle className="w-3 h-3 mr-1" />
-                  Delivered
-                </span>
+                <Badge variant="success">Delivered</Badge>
               )}
               {email.status === "SCHEDULED" && (
-                <span className="inline-flex items-center text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
-                  <Clock className="w-3 h-3 mr-1" />
-                  Scheduled
-                </span>
+                <Badge variant="scheduled" time="Scheduled" />
               )}
               {email.status === "FAILED" && (
-                <span className="inline-flex items-center text-[11px] font-medium text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full">
-                  <AlertCircle className="w-3 h-3 mr-1" />
-                  Failed
-                </span>
+                <Badge variant="failed">Failed</Badge>
               )}
             </div>
           </div>

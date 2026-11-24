@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { Button } from "@repo/ui";
 
 interface ComposeModalProps {
   isOpen: boolean;
@@ -194,14 +195,17 @@ export function ComposeModal({ isOpen, onClose, onSuccess }: ComposeModalProps) 
             </button>
 
             {/* Send Later trigger button */}
-            <button
+            <Button
               type="button"
+              variant={scheduledAt ? "secondary" : "outline"}
+              pill
+              size="sm"
               onClick={() => setShowSendLaterPopup(!showSendLaterPopup)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold border transition ${
+              className={
                 scheduledAt
-                  ? "bg-amber-50 border-amber-400 text-amber-800"
-                  : "border-emerald-600 text-emerald-700 hover:bg-emerald-50"
-              }`}
+                  ? "bg-amber-50 border-amber-400 text-amber-800 font-semibold text-xs"
+                  : "border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold"
+              }
             >
               {scheduledAt
                 ? `Send: ${new Date(scheduledAt).toLocaleDateString([], {
@@ -211,17 +215,20 @@ export function ComposeModal({ isOpen, onClose, onSuccess }: ComposeModalProps) 
                     minute: "2-digit",
                   })}`
                 : "Send Later"}
-            </button>
+            </Button>
 
             {/* Direct Send button */}
-            <button
+            <Button
               type="button"
               disabled={loading}
+              loading={loading}
+              pill
+              size="sm"
               onClick={() => handleSubmit()}
-              className="px-5 py-1.5 rounded-full text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800 transition disabled:opacity-50 shadow-xs"
+              className="px-5 text-xs font-semibold"
             >
-              {loading ? "Scheduling..." : "Send"}
-            </button>
+              Send
+            </Button>
 
             {/* Send Later Floating Popup Card (Matches Screenshot 5) */}
             {showSendLaterPopup && (
@@ -286,23 +293,28 @@ export function ComposeModal({ isOpen, onClose, onSuccess }: ComposeModalProps) 
                 </div>
 
                 <div className="flex items-center justify-end space-x-2 pt-2 border-t border-gray-100">
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => {
                       setScheduledAt("");
                       setShowSendLaterPopup(false);
                     }}
-                    className="px-3 py-1 text-gray-500 hover:text-gray-700"
+                    className="text-gray-500 hover:text-gray-700 text-xs px-3 py-1"
                   >
                     Cancel
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="sm"
+                    pill
                     onClick={() => setShowSendLaterPopup(false)}
-                    className="px-4 py-1 bg-emerald-600 text-white rounded-full font-medium hover:bg-emerald-700 transition"
+                    className="text-xs px-4 py-1 font-medium"
                   >
                     Done
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}

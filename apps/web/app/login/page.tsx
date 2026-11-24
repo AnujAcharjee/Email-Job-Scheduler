@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { GoogleLogin } from "@react-oauth/google";
 import { useAuth } from "../../context/AuthContext";
 import { AlertCircle } from "lucide-react";
+import { Button, Input } from "@repo/ui";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -118,31 +119,28 @@ export default function LoginPage() {
 
         {/* Email / Password Form */}
         <form onSubmit={handleEmailLogin} className="space-y-3.5">
-          <div>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email ID"
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-lg text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition"
-            />
-          </div>
-          <div>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-lg text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition"
-            />
-          </div>
-          <button
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Email ID"
+            className="py-3 bg-gray-50 border-gray-100 rounded-lg text-xs"
+          />
+          <Input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            className="py-3 bg-gray-50 border-gray-100 rounded-lg text-xs"
+          />
+          <Button
             type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs rounded-lg transition shadow-sm disabled:opacity-50"
+            loading={loading}
+            variant="primary"
+            className="w-full py-3 text-xs font-semibold rounded-lg"
           >
-            {loading ? "Signing in..." : "Login"}
-          </button>
+            Login
+          </Button>
         </form>
       </div>
     </div>

@@ -12,6 +12,7 @@ import {
   LogOut,
   User as UserIcon,
 } from "lucide-react";
+import { Button } from "@repo/ui";
 import { useAuth } from "../context/AuthContext";
 import type { EmailStats } from "../lib/api";
 
@@ -105,13 +106,15 @@ export function Sidebar({
 
       {/* Compose Button */}
       <div className="px-5 mb-6">
-        <button
+        <Button
+          variant="outline"
+          pill
           onClick={onOpenCompose}
-          className="w-full py-2.5 px-4 rounded-full border border-emerald-500 text-emerald-700 font-medium text-sm flex items-center justify-center space-x-2 hover:bg-emerald-50/80 active:bg-emerald-100 transition shadow-sm"
+          className="w-full py-2.5 px-4 text-emerald-700 font-medium text-sm flex items-center justify-center space-x-2 border-emerald-500 hover:bg-emerald-50/80 active:bg-emerald-100 shadow-sm"
+          icon={<Plus className="w-4 h-4 text-emerald-600" />}
         >
-          <Plus className="w-4 h-4 text-emerald-600" />
-          <span>Compose</span>
-        </button>
+          Compose
+        </Button>
       </div>
 
       {/* Navigation Sections */}
