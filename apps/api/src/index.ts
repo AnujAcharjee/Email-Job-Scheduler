@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import { config } from "./config.js";
 import { authRouter } from "./routes/auth.js";
 import { emailsRouter } from "./routes/emails.js";
+import { slackRouter } from "./routes/slack.js";
 
 const app = express();
 
@@ -30,6 +31,9 @@ app.use("/auth", authRouter);
 
 // Email scheduling routes
 app.use("/emails", emailsRouter);
+
+// Slack integration routes
+app.use("/slack", slackRouter);
 
 app.listen(config.port, () => {
   console.log(`[api] Server running on http://localhost:${config.port}`);
