@@ -1,7 +1,20 @@
 import { Router, type Request, type Response } from "express";
-import { db, emails, senders, eq, and } from "@repo/db";
+import {
+  db,
+  emails,
+  senders,
+  eq,
+  and,
+  desc,
+  count,
+} from "@repo/db";
 import { createEmailQueue } from "@repo/queue";
-import { ScheduleEmailRequestSchema, BulkScheduleEmailRequestSchema } from "@repo/types";
+import {
+  ScheduleEmailRequestSchema,
+  BulkScheduleEmailRequestSchema,
+  EmailQueryFilterSchema,
+  type EmailStatus,
+} from "@repo/types";
 import { requireAuth } from "../middleware/auth.js";
 
 export const emailsRouter = Router();
@@ -26,11 +39,51 @@ function calculateJobDelay(scheduledAt?: string | null, delayMs?: number | null)
 }
 
 /**
+ * Common handler for querying and paginating email records
+ */
+async function fetchUserEmails(
+  userId: string,
+  filter: { status?: EmailStatus | null; page?: number; limit?: number }
+) {
+  const page = filter.page || 1;
+  const limit = filter.limit || 20;
+  const offset = (page - 1) * limit;
+
+  const conditions = [eq(emails.userId, userId)];
+  if (filter.status) {
+    conditions.push(eq(emails.status, filter.status));
+  }
+
+  const [items, countResult] = await Promise.all([
+    db
+      .select()
+      .from(emails)
+      .where(and(...conditions))
+      .orderBy(desc(emails.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ totalCount: count(emails.id) })
+      .from(emails)
+      .where(and(...conditions)),
+  ]);
+
+  const total = Number(countResult[0]?.totalCount || 0);
+
+  return {
+    data: items,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+}
+
+/**
  * POST /emails/schedule
- * Schedules a single email dispatch:
- * 1. Validates recipient and payload with Zod
- * 2. Persists the record in PostgreSQL with status PENDING/SCHEDULED
- * 3. Enqueues a delayed job in BullMQ with unique jobId for idempotency
+ * Schedules a single email dispatch
  */
 emailsRouter.post("/schedule", requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -217,5 +270,156 @@ emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Respo
       success: false,
       error: error.message || "Failed to process bulk scheduling",
     });
+  }
+});
+
+/**
+ * GET /emails/stats
+ * Aggregated dashboard stats for current user
+ */
+emailsRouter.get("/stats", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+
+    const statsResult = await db
+      .select({
+        status: emails.status,
+        count: count(emails.id),
+      })
+      .from(emails)
+      .where(eq(emails.userId, userId))
+      .groupBy(emails.status);
+
+    const statsMap: Record<string, number> = {
+      TOTAL: 0,
+      SCHEDULED: 0,
+      PENDING: 0,
+      PROCESSING: 0,
+      SENT: 0,
+      FAILED: 0,
+      RATE_LIMITED: 0,
+    };
+
+    let total = 0;
+    for (const item of statsResult) {
+      statsMap[item.status] = Number(item.count);
+      total += Number(item.count);
+    }
+    statsMap.TOTAL = total;
+
+    res.status(200).json({
+      success: true,
+      stats: statsMap,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to fetch stats" });
+  }
+});
+
+/**
+ * GET /emails
+ * Lists emails for user with pagination and optional status filter
+ */
+emailsRouter.get("/", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const validation = EmailQueryFilterSchema.safeParse(req.query);
+    if (!validation.success) {
+      res.status(400).json({
+        success: false,
+        error: validation.error.errors[0]?.message || "Invalid query parameters",
+      });
+      return;
+    }
+
+    const { status, page, limit } = validation.data;
+    const result = await fetchUserEmails(req.user!.id, {
+      status: (status as EmailStatus) || null,
+      page,
+      limit,
+    });
+
+    res.status(200).json({
+      success: true,
+      ...result,
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to list emails" });
+  }
+});
+
+/**
+ * GET /emails/scheduled
+ * Convenience endpoint for scheduled emails
+ */
+emailsRouter.get("/scheduled", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const result = await fetchUserEmails(req.user!.id, { status: "SCHEDULED", page, limit });
+    res.status(200).json({ success: true, ...result });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to list scheduled emails" });
+  }
+});
+
+/**
+ * GET /emails/sent
+ * Convenience endpoint for sent emails
+ */
+emailsRouter.get("/sent", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const result = await fetchUserEmails(req.user!.id, { status: "SENT", page, limit });
+    res.status(200).json({ success: true, ...result });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to list sent emails" });
+  }
+});
+
+/**
+ * GET /emails/failed
+ * Convenience endpoint for failed emails
+ */
+emailsRouter.get("/failed", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const result = await fetchUserEmails(req.user!.id, { status: "FAILED", page, limit });
+    res.status(200).json({ success: true, ...result });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to list failed emails" });
+  }
+});
+
+/**
+ * GET /emails/:id
+ * Retrieves a single email detail by ID
+ */
+emailsRouter.get("/:id", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const emailId = req.params.id;
+
+    if (!emailId) {
+      res.status(400).json({ success: false, error: "Email ID is required" });
+      return;
+    }
+
+    const emailList = await db
+      .select()
+      .from(emails)
+      .where(and(eq(emails.id, emailId as string), eq(emails.userId, userId as string)))
+      .limit(1);
+
+    const email = emailList[0];
+    if (!email) {
+      res.status(404).json({ success: false, error: "Email not found" });
+      return;
+    }
+
+    res.status(200).json({ success: true, email });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to fetch email" });
   }
 });
