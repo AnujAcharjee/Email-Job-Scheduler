@@ -5,7 +5,11 @@ import { FileText, Plus, Pencil, Trash2, X, Check, AlertCircle } from "lucide-re
 import { Button, Input } from "@repo/ui";
 import { api, type EmailTemplate } from "../lib/api";
 
-export function TemplatesView() {
+interface TemplatesViewProps {
+  onUseTemplate?: (template: EmailTemplate) => void;
+}
+
+export function TemplatesView({ onUseTemplate }: TemplatesViewProps = {}) {
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -331,12 +335,22 @@ export function TemplatesView() {
                         day: "numeric",
                       })}`}
                 </span>
-                <button
-                  onClick={() => startEdit(tpl)}
-                  className="text-emerald-600 hover:text-emerald-700 font-medium text-xs"
-                >
-                  Edit Copy &rarr;
-                </button>
+                <div className="flex items-center space-x-3">
+                  {onUseTemplate && (
+                    <button
+                      onClick={() => onUseTemplate(tpl)}
+                      className="text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-full font-semibold text-[11px] transition cursor-pointer"
+                    >
+                      Use in Compose &rarr;
+                    </button>
+                  )}
+                  <button
+                    onClick={() => startEdit(tpl)}
+                    className="text-gray-500 hover:text-emerald-700 font-medium text-xs cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                </div>
               </div>
             </div>
           ))}

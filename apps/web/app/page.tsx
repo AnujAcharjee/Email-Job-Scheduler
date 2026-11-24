@@ -24,6 +24,7 @@ export default function DashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedEmail, setSelectedEmail] = useState<EmailRecord | null>(null);
   const [isComposeOpen, setIsComposeOpen] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<{ subject: string; body: string } | null>(null);
   const [searchSource, setSearchSource] = useState<string | null>(null);
 
   // Auth guard: redirect to /login if unauthenticated
@@ -116,7 +117,10 @@ export default function DashboardPage() {
           setSearchQuery("");
           setSelectedEmail(null);
         }}
-        onOpenCompose={() => setIsComposeOpen(true)}
+        onOpenCompose={() => {
+          setSelectedTemplate(null);
+          setIsComposeOpen(true);
+        }}
         stats={stats}
       />
 
@@ -129,7 +133,12 @@ export default function DashboardPage() {
             onBack={() => setSelectedEmail(null)}
           />
         ) : activeTab === "templates" ? (
-          <TemplatesView />
+          <TemplatesView
+            onUseTemplate={(tpl) => {
+              setSelectedTemplate({ subject: tpl.subject, body: tpl.body });
+              setIsComposeOpen(true);
+            }}
+          />
         ) : activeTab === "queue" ? (
           <QueueMonitorView />
         ) : activeTab === "slack" ? (
@@ -236,10 +245,15 @@ export default function DashboardPage() {
       {/* Compose & Schedule Modal - Exact match to Figma Screenshots 1 & 5 */}
       <ComposeModal
         isOpen={isComposeOpen}
-        onClose={() => setIsComposeOpen(false)}
+        initialTemplate={selectedTemplate}
+        onClose={() => {
+          setIsComposeOpen(false);
+          setSelectedTemplate(null);
+        }}
         onSuccess={() => {
           loadStats();
           loadEmails();
+          setSelectedTemplate(null);
         }}
       />
     </div>
