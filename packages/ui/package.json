@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "exports": {
+    ".": "./src/index.tsx",
+    "./button": "./src/button.tsx",
+    "./badge": "./src/badge.tsx",
+    "./modal": "./src/modal.tsx",
+    "./input": "./src/input.tsx",
     "./*": "./src/*.tsx"
   },
   "scripts": {
