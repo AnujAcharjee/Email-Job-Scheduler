@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { authRouter } from "./routes/auth.js";
 import { emailsRouter } from "./routes/emails.js";
 import { slackRouter } from "./routes/slack.js";
+import { queueRouter } from "./routes/queue.js";
 
 const app = express();
 
@@ -34,6 +35,9 @@ app.use("/emails", emailsRouter);
 
 // Slack integration routes
 app.use("/slack", slackRouter);
+
+// Live BullMQ Queue monitoring routes
+app.use("/queue", queueRouter);
 
 app.listen(config.port, () => {
   console.log(`[api] Server running on http://localhost:${config.port}`);
