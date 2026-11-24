@@ -13,6 +13,7 @@ import {
   FileText,
   ChevronDown,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { api, type EmailTemplate } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -186,6 +187,21 @@ export function ComposeModal({
     setTimeout(() => setTemplateNotification(null), 3000);
   };
 
+  // Delete template from dropdown
+  const handleDeleteTemplate = async (e: React.MouseEvent, tpl: EmailTemplate) => {
+    e.stopPropagation();
+    if (!confirm(`Are you sure you want to delete template "${tpl.name}"?`)) return;
+
+    try {
+      await api.deleteTemplate(tpl.id);
+      setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
+      setTemplateNotification(`Template "${tpl.name}" removed`);
+      setTimeout(() => setTemplateNotification(null), 3000);
+    } catch (err: any) {
+      setError(`Failed to delete template: ${err.message}`);
+    }
+  };
+
   // Schedule preset helpers
   const applyTomorrowAt = (hour: number) => {
     const tomorrow = new Date();
@@ -320,19 +336,29 @@ export function ComposeModal({
                   ) : (
                     <div className="max-h-56 overflow-y-auto space-y-1">
                       {templates.map((tpl) => (
-                        <button
+                        <div
                           key={tpl.id}
-                          type="button"
                           onClick={() => applyTemplate(tpl)}
-                          className="w-full text-left p-2 rounded-lg hover:bg-emerald-50/70 transition group"
+                          className="w-full flex items-center justify-between p-2 rounded-lg hover:bg-emerald-50/70 transition group cursor-pointer"
                         >
-                          <div className="font-semibold text-gray-900 group-hover:text-emerald-700 truncate">
-                            {tpl.name}
+                          <div className="min-w-0 flex-1 mr-2 text-left">
+                            <div className="font-semibold text-gray-900 group-hover:text-emerald-700 truncate">
+                              {tpl.name}
+                            </div>
+                            <div className="text-[11px] text-gray-500 truncate">
+                              Subject: {tpl.subject}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-gray-500 truncate">
-                            Subject: {tpl.subject}
-                          </div>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteTemplate(e, tpl)}
+                            className="text-gray-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition shrink-0 opacity-70 group-hover:opacity-100 cursor-pointer"
+                            title={`Delete template "${tpl.name}"`}
+                            aria-label={`Delete template ${tpl.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       ))}
                     </div>
                   )}
