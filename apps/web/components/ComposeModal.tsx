@@ -13,7 +13,7 @@ import {
   FileText,
   ChevronDown,
   Sparkles,
-  Trash2,
+  RotateCcw,
 } from "lucide-react";
 import { api, type EmailTemplate } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -23,7 +23,7 @@ interface ComposeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  initialTemplate?: { subject: string; body: string } | null;
+  initialTemplate?: { name?: string; subject: string; body: string } | null;
 }
 
 export function ComposeModal({
@@ -49,6 +49,9 @@ export function ComposeModal({
   const [body, setBody] = useState("");
   const [delaySeconds, setDelaySeconds] = useState("2");
   const [hourlyLimit, setHourlyLimit] = useState("50");
+
+  // Active template state
+  const [activeTemplate, setActiveTemplate] = useState<{ name: string; subject: string; body: string } | null>(null);
 
   // Send later popup state
   const [showSendLaterPopup, setShowSendLaterPopup] = useState(false);
@@ -77,9 +80,16 @@ export function ComposeModal({
 
   useEffect(() => {
     if (initialTemplate) {
+      setActiveTemplate({
+        name: initialTemplate.name || "Custom Template",
+        subject: initialTemplate.subject,
+        body: initialTemplate.body,
+      });
       setSubject(initialTemplate.subject);
       setBody(initialTemplate.body);
-      setTemplateNotification("Template loaded into compose");
+      setTemplateNotification(`Template "${initialTemplate.name || "Custom Template"}" loaded`);
+    } else {
+      setActiveTemplate(null);
     }
   }, [initialTemplate]);
 
@@ -180,6 +190,11 @@ export function ComposeModal({
 
   // Apply selected template
   const applyTemplate = (tpl: EmailTemplate) => {
+    setActiveTemplate({
+      name: tpl.name,
+      subject: tpl.subject,
+      body: tpl.body,
+    });
     setSubject(tpl.subject);
     setBody(tpl.body);
     setShowTemplatesDropdown(false);
@@ -187,19 +202,15 @@ export function ComposeModal({
     setTimeout(() => setTemplateNotification(null), 3000);
   };
 
-  // Delete template from dropdown
-  const handleDeleteTemplate = async (e: React.MouseEvent, tpl: EmailTemplate) => {
-    e.stopPropagation();
-    if (!confirm(`Are you sure you want to delete template "${tpl.name}"?`)) return;
-
-    try {
-      await api.deleteTemplate(tpl.id);
-      setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
-      setTemplateNotification(`Template "${tpl.name}" removed`);
-      setTimeout(() => setTemplateNotification(null), 3000);
-    } catch (err: any) {
-      setError(`Failed to delete template: ${err.message}`);
-    }
+  // Remove set template from compose and clear its data
+  const clearAppliedTemplate = () => {
+    const prevName = activeTemplate?.name || "Template";
+    setActiveTemplate(null);
+    setSubject("");
+    setBody("");
+    setShowTemplatesDropdown(false);
+    setTemplateNotification(`Removed "${prevName}" and cleared fields`);
+    setTimeout(() => setTemplateNotification(null), 3000);
   };
 
   // Schedule preset helpers
@@ -319,15 +330,33 @@ export function ComposeModal({
               {/* Templates Dropdown Menu */}
               {showTemplatesDropdown && (
                 <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl shadow-xl border border-gray-100 p-2 z-50 text-xs">
-                  <div className="flex items-center justify-between px-2 py-1.5 border-b border-gray-100 mb-1">
+                  <div className="flex items-center justify-between px-2 py-1.5 border-b border-gray-100 mb-1.5">
                     <span className="font-semibold text-gray-900">Email Templates</span>
                     <button
                       onClick={() => setShowTemplatesDropdown(false)}
-                      className="text-gray-400 hover:text-gray-600"
+                      className="text-gray-400 hover:text-gray-600 cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
                   </div>
+
+                  {/* Option to remove applied template and clear data */}
+                  {activeTemplate && (
+                    <button
+                      type="button"
+                      onClick={clearAppliedTemplate}
+                      className="w-full flex items-center justify-between p-2 mb-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs transition cursor-pointer border border-rose-200/80"
+                      title="Clear template subject and body from composer"
+                    >
+                      <div className="flex items-center space-x-1.5 truncate mr-1">
+                        <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span className="font-semibold">Remove Template</span>
+                      </div>
+                      <span className="text-[10px] text-rose-500 truncate max-w-[90px]">
+                        Clear data
+                      </span>
+                    </button>
+                  )}
 
                   {templates.length === 0 ? (
                     <div className="p-3 text-center text-gray-400 text-xs">
@@ -335,31 +364,35 @@ export function ComposeModal({
                     </div>
                   ) : (
                     <div className="max-h-56 overflow-y-auto space-y-1">
-                      {templates.map((tpl) => (
-                        <div
-                          key={tpl.id}
-                          onClick={() => applyTemplate(tpl)}
-                          className="w-full flex items-center justify-between p-2 rounded-lg hover:bg-emerald-50/70 transition group cursor-pointer"
-                        >
-                          <div className="min-w-0 flex-1 mr-2 text-left">
-                            <div className="font-semibold text-gray-900 group-hover:text-emerald-700 truncate">
-                              {tpl.name}
+                      {templates.map((tpl) => {
+                        const isCurrent = activeTemplate?.name === tpl.name;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => applyTemplate(tpl)}
+                            className={`w-full text-left p-2 rounded-lg transition group cursor-pointer ${
+                              isCurrent
+                                ? "bg-emerald-50/90 border border-emerald-200"
+                                : "hover:bg-gray-50 border border-transparent"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-semibold text-gray-900 group-hover:text-emerald-700 truncate">
+                                {tpl.name}
+                              </span>
+                              {isCurrent && (
+                                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.2 rounded-full">
+                                  Active
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[11px] text-gray-500 truncate">
+                            <div className="text-[11px] text-gray-500 truncate mt-0.5">
                               Subject: {tpl.subject}
                             </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteTemplate(e, tpl)}
-                            className="text-gray-400 hover:text-rose-600 hover:bg-rose-50 p-1.5 rounded-lg transition shrink-0 opacity-70 group-hover:opacity-100 cursor-pointer"
-                            title={`Delete template "${tpl.name}"`}
-                            aria-label={`Delete template ${tpl.name}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -519,9 +552,29 @@ export function ComposeModal({
             </div>
           )}
 
-          {templateNotification && (
-            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center space-x-2 animate-in fade-in">
-              <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+          {activeTemplate && (
+            <div className="p-2.5 bg-emerald-50/90 border border-emerald-200 rounded-xl text-xs text-emerald-900 flex items-center justify-between animate-in fade-in">
+              <div className="flex items-center space-x-2 truncate mr-2">
+                <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="truncate">
+                  Template active: <strong>{activeTemplate.name}</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={clearAppliedTemplate}
+                className="text-xs text-rose-600 hover:text-rose-800 font-semibold hover:underline shrink-0 cursor-pointer flex items-center space-x-1"
+                title="Remove template and clear subject & body"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Remove &amp; Clear</span>
+              </button>
+            </div>
+          )}
+
+          {templateNotification && !activeTemplate && (
+            <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 flex items-center space-x-2 animate-in fade-in">
+              <Sparkles className="w-4 h-4 text-gray-500 shrink-0" />
               <span>{templateNotification}</span>
             </div>
           )}
