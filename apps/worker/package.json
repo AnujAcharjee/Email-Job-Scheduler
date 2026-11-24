@@ -8,5 +8,18 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@elastic/elasticsearch": "^9.5.1",
+    "@repo/db": "^0.0.0",
+    "@repo/queue": "^0.0.0",
+    "@repo/redis": "^0.0.0",
+    "@repo/types": "^0.0.0",
+    "dotenv": "^18.0.10",
+    "nodemailer": "^10.6.1"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^8.0.2",
+    "tsx": "^4.23.15"
   }
 }
