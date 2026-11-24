@@ -3,6 +3,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { config } from "./config.js";
 import { authRouter } from "./routes/auth.js";
+import { emailsRouter } from "./routes/emails.js";
 
 const app = express();
 
@@ -26,6 +27,9 @@ app.get("/health", (_req: Request, res: Response) => {
 
 // Authentication routes
 app.use("/auth", authRouter);
+
+// Email scheduling routes
+app.use("/emails", emailsRouter);
 
 app.listen(config.port, () => {
   console.log(`[api] Server running on http://localhost:${config.port}`);

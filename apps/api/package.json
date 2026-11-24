@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@repo/db": "^0.0.0",
+    "@repo/queue": "^0.0.0",
     "@repo/types": "^0.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
