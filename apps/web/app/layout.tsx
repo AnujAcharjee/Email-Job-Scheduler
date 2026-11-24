@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { AuthProvider } from "../context/AuthContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Email Job Scheduler",
-  description: "Dashboard for scheduling and managing email jobs",
+  title: "ONB Email Job Scheduler",
+  description: "Distributed cold email scheduler and dispatch dashboard",
 };
 
 export default function RootLayout({
@@ -13,7 +14,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="antialiased min-h-screen bg-white">
+        <AuthProvider>{children}</AuthProvider>
+      </body>
     </html>
   );
 }
