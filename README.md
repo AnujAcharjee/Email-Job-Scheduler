@@ -89,8 +89,13 @@ A distributed, reliable email scheduling and dispatch system built with Node.js,
     </tr>
     <tr>
       <td><b>Slack Webhook Alerts</b></td>
-      <td>Real-time notifications dispatched on rate limit exhaustion or delivery failure.</td>
+      <td>Deduplicated real-time notifications (1 per sender per hourly window) on rate limit hit or failure.</td>
       <td><code>apps/worker</code></td>
+    </tr>
+    <tr>
+      <td><b>Verified Sender Management</b></td>
+      <td>Live SMTP handshake verification (<code>transporter.verify()</code>) and 1-click Ethereal sender provisioning.</td>
+      <td><code>apps/api</code></td>
     </tr>
     <tr>
       <td><b>Idempotency Guarantees</b></td>
@@ -119,7 +124,11 @@ A distributed, reliable email scheduling and dispatch system built with Node.js,
     </tr>
     <tr>
       <td><b>Compose & Schedule Modal</b></td>
-      <td>Interactive composer supporting sender selection, multiple recipients, rich text, Cloudinary file attachments, and future scheduling.</td>
+      <td>Interactive composer with verified sender dropdown, CSV lead upload, dynamic delay & hourly limit, rich text, and Cloudinary attachments.</td>
+    </tr>
+    <tr>
+      <td><b>Verified Senders Manager</b></td>
+      <td>Connect & verify custom SMTP, Gmail, or Ethereal sender accounts via live SMTP handshake.</td>
     </tr>
     <tr>
       <td><b>Filterable Email Table</b></td>

@@ -8,6 +8,21 @@ export interface User {
   avatarUrl: string | null;
 }
 
+export interface SenderRecord {
+  id: string;
+  email: string;
+  name: string | null;
+  provider: "ETHEREAL" | "GMAIL" | "SMTP";
+  smtpHost: string | null;
+  smtpPort: number | null;
+  smtpUser: string | null;
+  smtpSecure: boolean | null;
+  hourlyLimit: number;
+  minDelayMs: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
 export interface EmailRecord {
   id: string;
   userId: string;
@@ -210,6 +225,7 @@ export const api = {
     body: string;
     scheduledAt?: string;
     delayMs?: number;
+    hourlyLimit?: number;
     metadata?: Record<string, any>;
   }) {
     return request<{ success: boolean; email: EmailRecord }>("/emails/schedule", {
@@ -225,6 +241,7 @@ export const api = {
     body: string;
     scheduledAt?: string;
     interEmailDelayMs?: number;
+    hourlyLimit?: number;
     metadata?: Record<string, any>;
   }) {
     return request<{
@@ -323,6 +340,47 @@ export const api = {
 
   async deleteTemplate(id: string) {
     return request<{ success: boolean; message: string }>(`/templates/${id}`, {
+      method: "DELETE",
+    });
+  },
+
+  // Senders
+  async getSenders() {
+    return request<{ success: boolean; senders: SenderRecord[] }>("/senders");
+  },
+
+  async addSender(payload: {
+    email: string;
+    name?: string;
+    provider?: "ETHEREAL" | "GMAIL" | "SMTP";
+    smtpHost: string;
+    smtpPort: number;
+    smtpUser: string;
+    smtpPass: string;
+    smtpSecure: boolean;
+    hourlyLimit: number;
+  }) {
+    return request<{ success: boolean; message: string; sender: SenderRecord }>(
+      "/senders",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async createEtherealSender(payload?: { name?: string; hourlyLimit?: number }) {
+    return request<{ success: boolean; message: string; sender: SenderRecord }>(
+      "/senders/ethereal",
+      {
+        method: "POST",
+        body: JSON.stringify(payload || {}),
+      }
+    );
+  },
+
+  async deleteSender(id: string) {
+    return request<{ success: boolean; message: string }>(`/senders/${id}`, {
       method: "DELETE",
     });
   },

@@ -12,13 +12,14 @@ import {
   LogOut,
   Sun,
   Moon,
+  MailCheck,
 } from "lucide-react";
 import { Button } from "@repo/ui";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import type { EmailStats } from "../lib/api";
 
-export type ActiveTab = "scheduled" | "sent" | "templates" | "queue" | "slack";
+export type ActiveTab = "scheduled" | "sent" | "templates" | "senders" | "queue" | "slack";
 
 interface SidebarProps {
   activeTab: ActiveTab;
@@ -166,7 +167,10 @@ export function Sidebar({
                 <span>Scheduled</span>
               </div>
               <span className="text-[11px] text-gray-500 dark:text-gray-400 font-normal">
-                {stats?.SCHEDULED ?? 0}
+                {(stats?.SCHEDULED ?? 0) +
+                  (stats?.RATE_LIMITED ?? 0) +
+                  (stats?.PENDING ?? 0) +
+                  (stats?.PROCESSING ?? 0)}
               </span>
             </button>
 
@@ -206,6 +210,24 @@ export function Sidebar({
                   }`}
                 />
                 <span>Templates</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => onSelectTab("senders")}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                activeTab === "senders"
+                  ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-300 font-semibold"
+                  : "text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-slate-800 hover:text-gray-900 dark:hover:text-white"
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <MailCheck
+                  className={`w-4 h-4 ${
+                    activeTab === "senders" ? "text-emerald-600 dark:text-emerald-400" : "text-gray-400 dark:text-gray-500"
+                  }`}
+                />
+                <span>Senders</span>
               </div>
             </button>
 

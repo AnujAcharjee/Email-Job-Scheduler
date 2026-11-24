@@ -11,6 +11,7 @@ import {
   count,
   ilike,
   or,
+  inArray,
 } from "@repo/db";
 import { createEmailQueue } from "@repo/queue";
 import { elasticsearchService } from "../services/elasticsearch.js";
@@ -20,15 +21,15 @@ import {
   EmailQueryFilterSchema,
   type EmailStatus,
 } from "@repo/types";
+import { config } from "../config.js";
 import { requireAuth } from "../middleware/auth.js";
 import { v2 as cloudinary } from "cloudinary";
-import { config } from "../config.js";
 
 export const emailsRouter = Router();
 
 /**
  * POST /emails/upload-attachment
- * Uploads an email attachment to Cloudinary (or fallback storage)
+ * Uploads an email attachment directly to Cloudinary
  */
 emailsRouter.post("/upload-attachment", requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
@@ -39,54 +40,46 @@ emailsRouter.post("/upload-attachment", requireAuth, async (req: Request, res: R
     }
 
     const cloudinaryUrl = config.cloudinaryUrl || process.env.CLOUDINARY_URL;
-
-    if (cloudinaryUrl) {
-      try {
-        const parsed = new URL(cloudinaryUrl);
-        cloudinary.config({
-          cloud_name: parsed.host,
-          api_key: parsed.username,
-          api_secret: parsed.password,
-        });
-      } catch {
-        cloudinary.config({
-          cloudinary_url: cloudinaryUrl,
-        });
-      }
-
-      const uploadResult = await cloudinary.uploader.upload(data, {
-        folder: "email_scheduler_attachments",
-        resource_type: "auto",
-        public_id: `${Date.now()}-${(filename || "attachment").replace(/[^a-zA-Z0-9.-]/g, "_")}`,
-      });
-
-      res.status(200).json({
-        success: true,
-        attachment: {
-          filename: filename || "attachment",
-          url: uploadResult.secure_url,
-          size: uploadResult.bytes || 0,
-          contentType: contentType || uploadResult.format,
-          provider: "cloudinary",
-        },
-      });
+    if (!cloudinaryUrl) {
+      res.status(500).json({ success: false, error: "CLOUDINARY_URL is not configured" });
       return;
     }
 
-    // Seamless fallback when Cloudinary credentials aren't set in .env
-    const estimatedSize = Math.round((data.length * 3) / 4);
+    try {
+      const parsed = new URL(cloudinaryUrl);
+      cloudinary.config({
+        cloud_name: parsed.host,
+        api_key: parsed.username,
+        api_secret: parsed.password,
+      });
+    } catch {
+      cloudinary.config({
+        cloudinary_url: cloudinaryUrl,
+      });
+    }
+
+    const uploadResult = await cloudinary.uploader.upload(data, {
+      folder: "email_scheduler_attachments",
+      resource_type: "auto",
+      public_id: `${Date.now()}-${(filename || "attachment").replace(/[^a-zA-Z0-9.-]/g, "_")}`,
+    });
+
     res.status(200).json({
       success: true,
       attachment: {
         filename: filename || "attachment",
-        url: data,
-        size: estimatedSize,
-        contentType: contentType || "application/octet-stream",
-        provider: "embedded",
+        url: uploadResult.secure_url,
+        size: uploadResult.bytes || 0,
+        contentType: contentType || uploadResult.format,
+        provider: "cloudinary",
       },
     });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || "Failed to upload attachment" });
+    console.error("[Upload] Cloudinary upload failed:", error?.message || error);
+    res.status(error?.http_code || 500).json({
+      success: false,
+      error: error?.message || "Failed to upload attachment to Cloudinary",
+    });
   }
 });
 
@@ -128,7 +121,11 @@ async function fetchUserEmails(
   const offset = (page - 1) * limit;
 
   const conditions = [eq(emails.userId, userId)];
-  if (filter.status) {
+  if (filter.status === "SCHEDULED") {
+    conditions.push(
+      inArray(emails.status, ["SCHEDULED", "RATE_LIMITED", "PENDING", "PROCESSING"])
+    );
+  } else if (filter.status) {
     conditions.push(eq(emails.status, filter.status));
   }
   if (filter.hasAttachments) {
@@ -202,6 +199,8 @@ emailsRouter.post("/schedule", requireAuth, async (req: Request, res: Response):
       .where(and(eq(senders.userId, userId), eq(senders.email, data.sender)))
       .limit(1);
 
+    const requestedHourlyLimit = Number(req.body?.hourlyLimit) > 0 ? Math.floor(Number(req.body.hourlyLimit)) : null;
+
     let sender = existingSenders[0];
     if (!sender) {
       const [newSender] = await db
@@ -211,12 +210,19 @@ emailsRouter.post("/schedule", requireAuth, async (req: Request, res: Response):
           email: data.sender,
           name: data.sender.split("@")[0],
           provider: "ETHEREAL",
-          hourlyLimit: 50,
+          hourlyLimit: requestedHourlyLimit || 50,
           minDelayMs: 2000,
           isActive: true,
         })
         .returning();
       sender = newSender;
+    } else if (requestedHourlyLimit && requestedHourlyLimit !== sender.hourlyLimit) {
+      const [updatedSender] = await db
+        .update(senders)
+        .set({ hourlyLimit: requestedHourlyLimit, updatedAt: new Date() })
+        .where(eq(senders.id, sender.id))
+        .returning();
+      if (updatedSender) sender = updatedSender;
     }
 
     const delay = calculateJobDelay(data.scheduledAt, data.delayMs);
@@ -339,6 +345,44 @@ emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Respo
     const userId = req.user!.id;
     const scheduledResults: { id: string; recipient: string; jobId?: string }[] = [];
 
+    // Resolve or create sender record & apply requested hourlyLimit if specified
+    const primarySenderEmail = items[0]?.sender;
+    const requestedHourlyLimit = Number(req.body?.hourlyLimit) > 0 ? Math.floor(Number(req.body.hourlyLimit)) : null;
+    let resolvedSenderId: string | null = null;
+
+    if (primarySenderEmail) {
+      const existingSenders = await db
+        .select()
+        .from(senders)
+        .where(and(eq(senders.userId, userId), eq(senders.email, primarySenderEmail)))
+        .limit(1);
+
+      let senderRec = existingSenders[0];
+      if (!senderRec) {
+        const [newSender] = await db
+          .insert(senders)
+          .values({
+            userId,
+            email: primarySenderEmail,
+            name: primarySenderEmail.split("@")[0],
+            provider: "ETHEREAL",
+            hourlyLimit: requestedHourlyLimit || 50,
+            minDelayMs: 2000,
+            isActive: true,
+          })
+          .returning();
+        senderRec = newSender;
+      } else if (requestedHourlyLimit && requestedHourlyLimit !== senderRec.hourlyLimit) {
+        const [updatedSender] = await db
+          .update(senders)
+          .set({ hourlyLimit: requestedHourlyLimit, updatedAt: new Date() })
+          .where(eq(senders.id, senderRec.id))
+          .returning();
+        if (updatedSender) senderRec = updatedSender;
+      }
+      resolvedSenderId = senderRec?.id || null;
+    }
+
     // Process in high-throughput database and BullMQ batches
     const BATCH_SIZE = 250;
     for (let i = 0; i < items.length; i += BATCH_SIZE) {
@@ -356,6 +400,7 @@ emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Respo
           delay,
           value: {
             userId,
+            senderId: resolvedSenderId,
             senderEmail: data.sender,
             recipient: data.recipient,
             subject: data.subject,

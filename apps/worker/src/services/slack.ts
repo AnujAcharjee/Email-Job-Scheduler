@@ -1,4 +1,7 @@
 import { db, slackConnections, eq, and } from "@repo/db";
+import { createRedisClient } from "@repo/redis";
+
+const redis = createRedisClient();
 
 export interface RateLimitAlertParams {
   userId: string;
@@ -38,6 +41,19 @@ export class SlackAlertService {
 
       const connection = connections[0];
       if (!connection || !connection.webhookUrl) {
+        return false;
+      }
+
+      // Deduplicate: send at most one Slack alert per sender per hourly window
+      const now = new Date();
+      const hourBucket = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-${String(now.getUTCDate()).padStart(2, "0")}T${String(now.getUTCHours()).padStart(2, "0")}`;
+      const dedupKey = `slack:ratelimit_alert:${params.userId}:${params.senderEmail}:${hourBucket}`;
+      const ttlSeconds = Math.max(60, Math.ceil(params.rescheduledDelayMs / 1000));
+      const acquired = await redis.set(dedupKey, "1", "EX", ttlSeconds, "NX");
+      if (!acquired) {
+        console.log(
+          `[SlackAlert] Skipping duplicate rate-limit alert for ${params.senderEmail} in window ${hourBucket}`
+        );
         return false;
       }
 

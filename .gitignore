@@ -40,3 +40,5 @@ yarn-error.log*
 
 # Local benchmark scripts
 scripts/
+INTERVIEW_DEMO_README.md
+test-leads.csv

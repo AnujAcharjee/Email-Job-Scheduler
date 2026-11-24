@@ -193,7 +193,7 @@ export function TemplatesView({ onUseTemplate }: TemplatesViewProps = {}) {
         <div>
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Email Templates</h2>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            Create and manage reusable email copy with attachments and variable placeholders like <code>&#123;&#123;name&#125;&#125;</code>.
+            Create and manage reusable email copy and attachments for your campaigns.
           </p>
         </div>
         <Button

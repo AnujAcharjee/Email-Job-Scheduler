@@ -15,7 +15,7 @@ import {
   Sparkles,
   RotateCcw,
 } from "lucide-react";
-import { api, type EmailTemplate } from "../lib/api";
+import { api, type EmailTemplate, type SenderRecord } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Button } from "@repo/ui";
 import { RichTextEditor } from "./RichTextEditor";
@@ -31,6 +31,7 @@ interface ComposeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onManageSenders?: () => void;
   initialTemplate?: {
     name?: string;
     subject: string;
@@ -43,6 +44,7 @@ export function ComposeModal({
   isOpen,
   onClose,
   onSuccess,
+  onManageSenders,
   initialTemplate,
 }: ComposeModalProps) {
   const { user } = useAuth();
@@ -51,6 +53,9 @@ export function ComposeModal({
   const recipientInputRef = useRef<HTMLInputElement>(null);
 
   // Form states
+  const [verifiedSenders, setVerifiedSenders] = useState<SenderRecord[]>([]);
+  const [showSenderDropdown, setShowSenderDropdown] = useState(false);
+  const senderDropdownRef = useRef<HTMLDivElement>(null);
   const [sender, setSender] = useState(
     user?.email || "oliver.brown@domain.io"
   );
@@ -97,7 +102,7 @@ export function ComposeModal({
     setError(null);
   };
 
-  // Load templates and apply initial template if provided
+  // Load templates and verified senders when modal opens
   useEffect(() => {
     if (isOpen) {
       api.getTemplates()
@@ -107,8 +112,38 @@ export function ComposeModal({
           }
         })
         .catch(() => {});
+
+      api.getSenders()
+        .then((res) => {
+          if (res.success && res.senders.length > 0) {
+            setVerifiedSenders(res.senders);
+            const stillValid = res.senders.some((s) => s.email === sender);
+            if (!stillValid) {
+              setSender(res.senders[0]!.email);
+            }
+          }
+        })
+        .catch(() => {});
+    } else {
+      setShowSenderDropdown(false);
     }
   }, [isOpen]);
+
+  // Close sender dropdown on outside click
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        senderDropdownRef.current &&
+        !senderDropdownRef.current.contains(event.target as Node)
+      ) {
+        setShowSenderDropdown(false);
+      }
+    }
+    if (showSenderDropdown) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showSenderDropdown]);
 
   useEffect(() => {
     if (initialTemplate) {
@@ -320,6 +355,12 @@ export function ComposeModal({
   const handleSubmit = async (overrideScheduledAt?: string) => {
     setError(null);
 
+    const cleanSender = sender.trim();
+    if (!cleanSender || !isValidEmail(cleanSender)) {
+      setError("Please enter a valid sender email address.");
+      return;
+    }
+
     // Commit any dangling input
     let finalRecipients = [...recipients];
     if (recipientInput.trim() && isValidEmail(recipientInput.trim())) {
@@ -350,28 +391,31 @@ export function ComposeModal({
       const activeScheduleTime = overrideScheduledAt !== undefined ? overrideScheduledAt : scheduledAt;
       const scheduledIso = activeScheduleTime ? new Date(activeScheduleTime).toISOString() : undefined;
       const delayMs = (parseInt(delaySeconds, 10) || 0) * 1000;
+      const parsedHourlyLimit = parseInt(hourlyLimit, 10) || 0;
       const metadata = attachments.length > 0 ? { attachments } : undefined;
 
       if (finalRecipients.length > 1) {
         // Bulk dispatch
         await api.bulkScheduleEmails({
-          sender,
+          sender: cleanSender,
           recipients: finalRecipients,
           subject,
           body,
           scheduledAt: scheduledIso,
           interEmailDelayMs: delayMs,
+          hourlyLimit: parsedHourlyLimit > 0 ? parsedHourlyLimit : undefined,
           metadata,
         });
       } else {
         // Single dispatch
         await api.scheduleEmail({
-          sender,
+          sender: cleanSender,
           recipient: finalRecipients[0]!,
           subject,
           body,
           scheduledAt: scheduledIso,
           delayMs: scheduledIso ? undefined : delayMs,
+          hourlyLimit: parsedHourlyLimit > 0 ? parsedHourlyLimit : undefined,
           metadata,
         });
       }
@@ -527,20 +571,16 @@ export function ComposeModal({
               )}
             </button>
 
-            {/* Send Later trigger button (Matches Figma Screenshot - direct Send button removed) */}
-            <Button
+            {/* Send Later trigger button */}
+            <button
               type="button"
-              variant={scheduledAt ? "secondary" : "outline"}
-              pill
-              size="sm"
               disabled={loading}
-              loading={loading}
               onClick={() => setShowSendLaterPopup(!showSendLaterPopup)}
-              className={
+              className={`inline-flex items-center justify-center rounded-full px-4 py-1.5 text-xs font-semibold border transition cursor-pointer disabled:opacity-50 ${
                 scheduledAt
-                  ? "bg-amber-50 border-amber-400 text-amber-800 font-semibold text-xs"
-                  : "border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold px-4"
-              }
+                  ? "bg-amber-50 dark:bg-amber-950/40 border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300"
+                  : "bg-white dark:bg-slate-900 border-emerald-600 dark:border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+              }`}
             >
               {scheduledAt
                 ? `Send: ${new Date(scheduledAt).toLocaleDateString([], {
@@ -550,23 +590,24 @@ export function ComposeModal({
                     minute: "2-digit",
                   })}`
                 : "Send Later"}
-            </Button>
+            </button>
 
             {/* Send Later Floating Popup Card */}
             {showSendLaterPopup && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-xl shadow-xl border border-gray-100 p-4 z-50 text-xs">
+              <div className="absolute right-0 top-full mt-2 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-gray-100 dark:border-slate-800 p-4 z-50 text-xs">
                 <div className="flex items-center justify-between mb-3">
-                  <h4 className="font-semibold text-gray-900">Send Later</h4>
+                  <h4 className="font-semibold text-gray-900 dark:text-gray-100">Send Later</h4>
                   <button
+                    type="button"
                     onClick={() => setShowSendLaterPopup(false)}
-                    className="text-gray-400 hover:text-gray-600"
+                    className="p-1 rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 transition cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <div className="mb-3">
-                  <label className="text-[11px] text-gray-500 block mb-1">
+                  <label className="text-[11px] font-medium text-gray-500 dark:text-gray-400 block mb-1.5">
                     Pick date &amp; time
                   </label>
                   <div className="relative">
@@ -574,46 +615,46 @@ export function ComposeModal({
                       type="datetime-local"
                       value={scheduledAt}
                       onChange={(e) => setScheduledAt(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs text-gray-800 focus:outline-none focus:border-emerald-500"
+                      className="w-full px-3 py-2 border border-gray-200 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-950 rounded-xl text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-emerald-500 transition"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1 mb-3 pt-1 border-t border-gray-100">
-                  <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold px-1">
+                <div className="space-y-0.5 mb-3 pt-2.5 border-t border-gray-100 dark:border-slate-800">
+                  <p className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wider font-semibold px-2 pb-1">
                     Presets
                   </p>
                   <button
                     type="button"
                     onClick={() => applyTomorrowAt(9)}
-                    className="w-full text-left px-2 py-1.5 hover:bg-gray-50 rounded text-gray-700 transition"
+                    className="w-full text-left px-2.5 py-2 hover:bg-emerald-50/70 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg text-gray-700 dark:text-gray-300 transition cursor-pointer"
                   >
                     Tomorrow, 9:00 AM
                   </button>
                   <button
                     type="button"
                     onClick={() => applyTomorrowAt(10)}
-                    className="w-full text-left px-2 py-1.5 hover:bg-gray-50 rounded text-gray-700 transition"
+                    className="w-full text-left px-2.5 py-2 hover:bg-emerald-50/70 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg text-gray-700 dark:text-gray-300 transition cursor-pointer"
                   >
                     Tomorrow, 10:00 AM
                   </button>
                   <button
                     type="button"
                     onClick={() => applyTomorrowAt(11)}
-                    className="w-full text-left px-2 py-1.5 hover:bg-gray-50 rounded text-gray-700 transition"
+                    className="w-full text-left px-2.5 py-2 hover:bg-emerald-50/70 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg text-gray-700 dark:text-gray-300 transition cursor-pointer"
                   >
                     Tomorrow, 11:00 AM
                   </button>
                   <button
                     type="button"
                     onClick={() => applyTomorrowAt(15)}
-                    className="w-full text-left px-2 py-1.5 hover:bg-gray-50 rounded text-gray-700 transition"
+                    className="w-full text-left px-2.5 py-2 hover:bg-emerald-50/70 dark:hover:bg-slate-800 hover:text-emerald-800 dark:hover:text-emerald-300 rounded-lg text-gray-700 dark:text-gray-300 transition cursor-pointer"
                   >
                     Tomorrow, 3:00 PM
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => {
@@ -695,12 +736,68 @@ export function ComposeModal({
             </div>
           )}
 
-          {/* From Field */}
-          <div className="flex items-center text-xs">
-            <span className="w-20 font-medium text-gray-500 shrink-0">From</span>
-            <div className="inline-flex items-center px-3 py-1.5 rounded-full bg-gray-100 text-gray-800 font-medium">
-              <span>{sender}</span>
+          {/* From Field (Clean Custom Verified Senders Dropdown) */}
+          <div className="flex items-center justify-between text-xs gap-3 border-b border-gray-100 dark:border-slate-800/80 pb-3">
+            <div className="flex items-center flex-1 min-w-0">
+              <span className="w-20 font-medium text-gray-500 shrink-0">From</span>
+              <div className="relative" ref={senderDropdownRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowSenderDropdown((prev) => !prev)}
+                  className="inline-flex items-center justify-between gap-2 px-3.5 py-1.5 rounded-full bg-gray-100 dark:bg-slate-800 hover:bg-gray-200/70 dark:hover:bg-slate-700/80 text-gray-800 dark:text-gray-200 font-medium text-xs border border-gray-200/70 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition cursor-pointer min-w-[220px]"
+                >
+                  <span className="truncate">{sender}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-gray-500 dark:text-gray-400 shrink-0 transition-transform ${
+                      showSenderDropdown ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {showSenderDropdown && (
+                  <div className="absolute left-0 top-full mt-1.5 w-72 bg-white dark:bg-slate-900 rounded-xl shadow-lg border border-gray-100 dark:border-slate-800 py-1.5 z-50">
+                    <div className="px-3 py-1 text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                      Verified Senders
+                    </div>
+                    {(verifiedSenders.length > 0
+                      ? verifiedSenders
+                      : [{ id: "default", email: sender }]
+                    ).map((s) => {
+                      const isSelected = s.email === sender;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setSender(s.email);
+                            setShowSenderDropdown(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3 py-2 text-xs text-left transition cursor-pointer ${
+                            isSelected
+                              ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold"
+                              : "text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-800/80"
+                          }`}
+                        >
+                          <span className="truncate">{s.email}</span>
+                          {isSelected && (
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ml-2" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
+            {onManageSenders && (
+              <button
+                type="button"
+                onClick={onManageSenders}
+                className="text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 shrink-0 cursor-pointer"
+              >
+                + Add Sender
+              </button>
+            )}
           </div>
 
           {/* To Field with Email Pills + Inline Type + CSV/List Upload */}
@@ -711,8 +808,8 @@ export function ComposeModal({
               className="flex-1 flex flex-wrap items-center gap-1.5 min-w-0 cursor-text"
               onClick={() => recipientInputRef.current?.focus()}
             >
-              {/* Rendered Email Pills */}
-              {recipients.map((email, idx) => (
+              {/* Rendered Email Pills (max 5 visible + overflow count pill) */}
+              {recipients.slice(0, 5).map((email, idx) => (
                 <span
                   key={`${email}-${idx}`}
                   className="inline-flex items-center space-x-1 bg-emerald-50 text-emerald-900 border border-emerald-200/90 rounded-full px-2.5 py-1 text-xs font-medium animate-in fade-in"
@@ -731,6 +828,14 @@ export function ComposeModal({
                   </button>
                 </span>
               ))}
+              {recipients.length > 5 && (
+                <span
+                  title={recipients.slice(5).join(", ")}
+                  className="inline-flex items-center bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-full px-2.5 py-1 text-xs font-semibold"
+                >
+                  +{recipients.length - 5}
+                </span>
+              )}
 
               {/* Direct Email Input - Press Enter or Comma to create pill */}
               <input
@@ -755,7 +860,7 @@ export function ComposeModal({
               />
             </div>
 
-            {/* Upload List Action */}
+            {/* Upload List & Clear All Actions */}
             <input
               type="file"
               ref={fileInputRef}
@@ -763,70 +868,62 @@ export function ComposeModal({
               accept=".csv,.txt"
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center space-x-1 text-emerald-600 hover:text-emerald-700 font-semibold text-xs ml-3 cursor-pointer shrink-0 pt-1"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload List</span>
-            </button>
-          </div>
-
-          {/* Leads Detected Count Pill */}
-          {recipients.length > 0 && (
-            <div className="ml-20 flex items-center justify-between text-xs text-emerald-800 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200">
-              <div className="flex items-center space-x-1.5">
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                <span>
-                  <strong>{recipients.length}</strong> recipient{recipients.length === 1 ? "" : "s"} ready for dispatch
-                </span>
-              </div>
+            <div className="flex flex-col items-end ml-3 shrink-0 pt-1 gap-1">
               <button
                 type="button"
-                onClick={() => setRecipients([])}
-                className="text-xs text-rose-600 hover:text-rose-700 font-medium ml-2 cursor-pointer"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center space-x-1 text-emerald-600 hover:text-emerald-700 font-semibold text-xs cursor-pointer"
               >
-                Clear all
+                <Upload className="w-3.5 h-3.5" />
+                <span>Upload List</span>
               </button>
+              {recipients.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRecipients([])}
+                  className="text-[11px] text-rose-600 hover:text-rose-700 font-medium cursor-pointer"
+                >
+                  Clear all
+                </button>
+              )}
             </div>
-          )}
+          </div>
 
           {/* Subject Field */}
-          <div className="flex items-center text-xs border-b border-gray-100 pb-3">
+          <div className="flex items-center text-xs border-b border-gray-100 dark:border-slate-800/80 pb-3">
             <span className="w-20 font-medium text-gray-500 shrink-0">Subject</span>
             <input
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Subject"
-              className="flex-1 text-gray-900 placeholder:text-gray-400 focus:outline-none text-xs"
+              className="flex-1 text-gray-900 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none text-xs bg-transparent"
             />
           </div>
 
-          {/* Throttling Limits Configuration (Delay & Hourly Limit - Exactly matching user screenshot) */}
-          <div className="flex items-center space-x-6 text-xs text-gray-700 pt-1">
+          {/* Throttling Limits Configuration (Delay & Hourly Limit) */}
+          <div className="flex items-center space-x-8 text-xs text-gray-700 dark:text-gray-300 py-1">
             <div className="flex items-center space-x-3">
-              <span className="font-medium text-gray-700">Delay between 2 emails</span>
+              <span className="font-medium text-gray-700 dark:text-gray-300">Delay between 2 emails</span>
               <input
                 type="number"
                 min="0"
                 value={delaySeconds}
                 onChange={(e) => setDelaySeconds(e.target.value)}
                 placeholder="00"
-                className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
+                className="w-16 px-2.5 py-1.5 text-center border border-gray-200 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-900 text-gray-900 dark:text-gray-100 rounded-lg text-xs font-mono font-medium focus:outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-emerald-500 transition"
               />
             </div>
 
             <div className="flex items-center space-x-3">
-              <span className="font-medium text-gray-700">Hourly Limit</span>
+              <span className="font-medium text-gray-700 dark:text-gray-300">Hourly Limit</span>
               <input
                 type="number"
                 min="0"
                 value={hourlyLimit}
                 onChange={(e) => setHourlyLimit(e.target.value)}
                 placeholder="00"
-                className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
+                className="w-16 px-2.5 py-1.5 text-center border border-gray-200 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-900 text-gray-900 dark:text-gray-100 rounded-lg text-xs font-mono font-medium focus:outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-emerald-500 transition"
               />
             </div>
           </div>

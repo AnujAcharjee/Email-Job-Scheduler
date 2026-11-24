@@ -11,6 +11,7 @@ import { ComposeModal } from "../components/ComposeModal";
 import { QueueMonitorView } from "../components/QueueMonitorView";
 import { SlackSettingsView } from "../components/SlackSettingsView";
 import { TemplatesView } from "../components/TemplatesView";
+import { SendersView } from "../components/SendersView";
 import { api, type EmailRecord, type EmailStats } from "../lib/api";
 
 export default function DashboardPage() {
@@ -194,6 +195,8 @@ export default function DashboardPage() {
               setIsComposeOpen(true);
             }}
           />
+        ) : activeTab === "senders" ? (
+          <SendersView />
         ) : activeTab === "queue" ? (
           <QueueMonitorView />
         ) : activeTab === "slack" ? (
@@ -377,7 +380,17 @@ export default function DashboardPage() {
                   </span>
                   {filterStatus && (
                     <span className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                      Status: {filterStatus === "ALL" ? "All" : filterStatus}
+                      Status:{" "}
+                      {
+                        {
+                          ALL: "All",
+                          SCHEDULED: "Scheduled",
+                          SENT: "Sent",
+                          PENDING: "Pending",
+                          FAILED: "Failed",
+                          RATE_LIMITED: "Rate Limited",
+                        }[filterStatus] || filterStatus
+                      }
                       <button
                         onClick={() => setFilterStatus("")}
                         className="hover:text-emerald-900 dark:hover:text-emerald-100 cursor-pointer"
@@ -476,6 +489,10 @@ export default function DashboardPage() {
       <ComposeModal
         isOpen={isComposeOpen}
         initialTemplate={selectedTemplate}
+        onManageSenders={() => {
+          setIsComposeOpen(false);
+          setActiveTab("senders");
+        }}
         onClose={() => {
           setIsComposeOpen(false);
           setSelectedTemplate(null);

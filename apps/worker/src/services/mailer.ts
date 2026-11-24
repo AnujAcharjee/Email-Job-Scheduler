@@ -74,11 +74,11 @@ export async function sendEmail(
   // Determine if body is HTML or plain text
   const isHtml = /<\/?[a-z][\s\S]*>/i.test(options.body);
 
-  // Map attachments with both path and href for maximum Nodemailer compatibility
+  // Map attachments with path (and href only for remote HTTP/HTTPS URLs)
   const preparedAttachments = options.attachments?.map((att) => ({
     filename: att.filename,
     path: att.path,
-    href: att.path,
+    ...(att.path?.startsWith("http") ? { href: att.path } : {}),
     contentType: att.contentType,
   }));
 

@@ -92,11 +92,12 @@ export async function processEmailJob(
       `[Worker] Sender ${emailRecord.senderEmail} reached hourly limit (${rateLimitStatus.currentCount}/${hourlyLimit}). Rescheduling job in ${retryAfterMs}ms.`
     );
 
-    // Update email status to RATE_LIMITED
+    // Update email status to RATE_LIMITED and set new rescheduledAt time
     await db
       .update(emails)
       .set({
         status: "RATE_LIMITED",
+        scheduledAt: new Date(Date.now() + retryAfterMs),
         updatedAt: new Date(),
       })
       .where(eq(emails.id, emailRecord.id));

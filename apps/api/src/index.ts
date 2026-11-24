@@ -8,6 +8,7 @@ import { emailsRouter } from "./routes/emails.js";
 import { slackRouter } from "./routes/slack.js";
 import { queueRouter } from "./routes/queue.js";
 import { templatesRouter } from "./routes/templates.js";
+import { sendersRouter } from "./routes/senders.js";
 import { elasticsearchService } from "./services/elasticsearch.js";
 
 const app = express();
@@ -92,6 +93,7 @@ app.use("/emails", emailsRouter);
 app.use("/slack", slackRouter);
 app.use("/queue", queueRouter);
 app.use("/templates", templatesRouter);
+app.use("/senders", sendersRouter);
 
 // 404 & Centralized Error Handler
 app.use(notFoundHandler);
