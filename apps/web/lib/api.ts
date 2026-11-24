@@ -66,6 +66,12 @@ export interface EmailTemplate {
   subject: string;
   body: string;
   description?: string | null;
+  attachments?: {
+    filename: string;
+    url: string;
+    size: number;
+    contentType?: string;
+  }[] | null;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -114,12 +120,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
 export const api = {
   // Auth
-  async loginWithGoogle(idToken: string) {
+  async loginWithGoogle(payload: string | { idToken?: string; accessToken?: string }) {
+    const body = typeof payload === "string" ? { idToken: payload } : payload;
     const res = await request<{ success: boolean; token: string; user: User }>(
       "/auth/google",
       {
         method: "POST",
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify(body),
       }
     );
     if (res.token) setAuthToken(res.token);
@@ -144,12 +151,16 @@ export const api = {
     search?: string;
     page?: number;
     limit?: number;
+    hasAttachments?: boolean;
+    sort?: "asc" | "desc";
   }) {
     const query = new URLSearchParams();
-    if (params.status) query.set("status", params.status);
+    if (params.status && params.status !== "ALL") query.set("status", params.status);
     if (params.search) query.set("search", params.search);
     if (params.page) query.set("page", params.page.toString());
     if (params.limit) query.set("limit", params.limit.toString());
+    if (params.hasAttachments) query.set("hasAttachments", "true");
+    if (params.sort) query.set("sort", params.sort);
 
     return request<{
       success: boolean;
@@ -163,13 +174,25 @@ export const api = {
     }>(`/emails?${query.toString()}`);
   },
 
-  async searchEmails(q: string) {
+  async searchEmails(
+    q: string,
+    params?: {
+      status?: string;
+      hasAttachments?: boolean;
+      sort?: "asc" | "desc";
+    }
+  ) {
+    const query = new URLSearchParams({ q });
+    if (params?.status && params.status !== "ALL") query.set("status", params.status);
+    if (params?.hasAttachments) query.set("hasAttachments", "true");
+    if (params?.sort) query.set("sort", params.sort);
+
     return request<{
       success: boolean;
       source?: string;
       query: string;
       data: EmailRecord[];
-    }>(`/emails/search?q=${encodeURIComponent(q)}`);
+    }>(`/emails/search?${query.toString()}`);
   },
 
   async getEmailStats() {
@@ -215,6 +238,23 @@ export const api = {
     });
   },
 
+  // Attachments
+  async uploadAttachment(file: { filename: string; contentType: string; data: string }) {
+    return request<{
+      success: boolean;
+      attachment: {
+        filename: string;
+        url: string;
+        size: number;
+        contentType: string;
+        provider: string;
+      };
+    }>("/emails/upload-attachment", {
+      method: "POST",
+      body: JSON.stringify(file),
+    });
+  },
+
   // Queue
   async getQueueStatus() {
     return request<{ success: boolean; queue: QueueMetrics }>("/queue/status");
@@ -254,6 +294,7 @@ export const api = {
     subject: string;
     body: string;
     description?: string;
+    attachments?: { filename: string; url: string; size: number; contentType?: string }[];
   }) {
     return request<{ success: boolean; template: EmailTemplate }>("/templates", {
       method: "POST",
@@ -268,6 +309,7 @@ export const api = {
       subject?: string;
       body?: string;
       description?: string;
+      attachments?: { filename: string; url: string; size: number; contentType?: string }[];
     }
   ) {
     return request<{ success: boolean; message: string; template: EmailTemplate }>(

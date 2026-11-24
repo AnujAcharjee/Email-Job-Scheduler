@@ -21,7 +21,7 @@ export const BulkScheduleEmailRequestSchema = z.object({
   emails: z
     .array(ScheduleEmailRequestSchema)
     .min(1, "At least one email is required")
-    .max(1000, "Batch limit is 1000 emails per request"),
+    .max(5000, "Batch limit is 5000 emails per request"),
 });
 export type BulkScheduleEmailRequest = z.infer<typeof BulkScheduleEmailRequestSchema>;
 
@@ -33,5 +33,7 @@ export const EmailQueryFilterSchema = z.object({
   search: z.string().trim().nullish(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+  hasAttachments: z.coerce.boolean().nullish(),
+  sort: z.enum(["asc", "desc"]).nullish(),
 });
 export type EmailQueryFilter = z.infer<typeof EmailQueryFilterSchema>;

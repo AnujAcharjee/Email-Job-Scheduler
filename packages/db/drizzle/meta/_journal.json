@@ -8,6 +8,13 @@
       "when": 1795507993820,
       "tag": "0000_lowly_randall_flagg",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795525720769,
+      "tag": "0001_nifty_switch",
+      "breakpoints": true
     }
   ]
 }

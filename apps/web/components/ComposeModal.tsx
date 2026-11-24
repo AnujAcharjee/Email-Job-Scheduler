@@ -18,12 +18,25 @@ import {
 import { api, type EmailTemplate } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { Button } from "@repo/ui";
+import { RichTextEditor } from "./RichTextEditor";
+
+interface UploadedAttachment {
+  filename: string;
+  url: string;
+  size: number;
+  contentType?: string;
+}
 
 interface ComposeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  initialTemplate?: { name?: string; subject: string; body: string } | null;
+  initialTemplate?: {
+    name?: string;
+    subject: string;
+    body: string;
+    attachments?: UploadedAttachment[];
+  } | null;
 }
 
 export function ComposeModal({
@@ -34,6 +47,7 @@ export function ComposeModal({
 }: ComposeModalProps) {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const attachmentInputRef = useRef<HTMLInputElement>(null);
   const recipientInputRef = useRef<HTMLInputElement>(null);
 
   // Form states
@@ -47,8 +61,12 @@ export function ComposeModal({
 
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [delaySeconds, setDelaySeconds] = useState("2");
-  const [hourlyLimit, setHourlyLimit] = useState("50");
+  const [delaySeconds, setDelaySeconds] = useState("0");
+  const [hourlyLimit, setHourlyLimit] = useState("0");
+
+  // Real attachments state (Uploaded to Cloudinary)
+  const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
 
   // Active template state
   const [activeTemplate, setActiveTemplate] = useState<{ name: string; subject: string; body: string } | null>(null);
@@ -64,6 +82,20 @@ export function ComposeModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Reset all compose fields helper
+  const resetCompose = () => {
+    setRecipients([]);
+    setRecipientInput("");
+    setSubject("");
+    setBody("");
+    setAttachments([]);
+    setScheduledAt("");
+    setActiveTemplate(null);
+    setDelaySeconds("0");
+    setHourlyLimit("0");
+    setError(null);
+  };
 
   // Load templates and apply initial template if provided
   useEffect(() => {
@@ -87,6 +119,9 @@ export function ComposeModal({
       });
       setSubject(initialTemplate.subject);
       setBody(initialTemplate.body);
+      if (initialTemplate.attachments && initialTemplate.attachments.length > 0) {
+        setAttachments(initialTemplate.attachments);
+      }
       setTemplateNotification(`Template "${initialTemplate.name || "Custom Template"}" loaded`);
     } else {
       setActiveTemplate(null);
@@ -102,7 +137,6 @@ export function ComposeModal({
 
   // Add one or more emails to recipients pills
   const addRecipients = (rawText: string) => {
-    // Split by commas, semicolons, whitespace, or newlines
     const rawTokens = rawText.split(/[\s,;]+/);
     const validEmails: string[] = [];
     let invalidFound = false;
@@ -184,8 +218,62 @@ export function ComposeModal({
       }
     };
     reader.readAsText(file);
-    // Reset file input so same file can be uploaded again if desired
     e.target.value = "";
+  };
+
+  // Handle Cloudinary Attachment Upload
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+
+    setUploadingAttachment(true);
+    setError(null);
+
+    try {
+      for (const file of files) {
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(new Error(`Failed to read file ${file.name}`));
+          reader.readAsDataURL(file);
+        });
+
+        const res = await api.uploadAttachment({
+          filename: file.name,
+          contentType: file.type || "application/octet-stream",
+          data: base64Data,
+        });
+
+        if (res.success && res.attachment) {
+          setAttachments((prev) => [
+            ...prev,
+            {
+              filename: res.attachment.filename,
+              url: res.attachment.url,
+              size: res.attachment.size,
+              contentType: res.attachment.contentType,
+            },
+          ]);
+        }
+      }
+    } catch (err: any) {
+      setError(err.message || "Failed to upload attachment.");
+    } finally {
+      setUploadingAttachment(false);
+      if (e.target) e.target.value = "";
+    }
+  };
+
+  const removeAttachment = (indexToRemove: number) => {
+    setAttachments((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes || bytes === 0) return "0 B";
+    const k = 1024;
+    const sizes = ["B", "KB", "MB", "GB"];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
   };
 
   // Apply selected template
@@ -197,6 +285,9 @@ export function ComposeModal({
     });
     setSubject(tpl.subject);
     setBody(tpl.body);
+    if (tpl.attachments && tpl.attachments.length > 0) {
+      setAttachments(tpl.attachments);
+    }
     setShowTemplatesDropdown(false);
     setTemplateNotification(`Template "${tpl.name}" applied`);
     setTimeout(() => setTemplateNotification(null), 3000);
@@ -208,6 +299,7 @@ export function ComposeModal({
     setActiveTemplate(null);
     setSubject("");
     setBody("");
+    setAttachments([]);
     setShowTemplatesDropdown(false);
     setTemplateNotification(`Removed "${prevName}" and cleared fields`);
     setTimeout(() => setTemplateNotification(null), 3000);
@@ -225,8 +317,7 @@ export function ComposeModal({
   };
 
   // Submit scheduling
-  const handleSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSubmit = async (overrideScheduledAt?: string) => {
     setError(null);
 
     // Commit any dangling input
@@ -256,8 +347,10 @@ export function ComposeModal({
     setLoading(true);
 
     try {
-      const scheduledIso = scheduledAt ? new Date(scheduledAt).toISOString() : undefined;
-      const delayMs = (parseInt(delaySeconds, 10) || 2) * 1000;
+      const activeScheduleTime = overrideScheduledAt !== undefined ? overrideScheduledAt : scheduledAt;
+      const scheduledIso = activeScheduleTime ? new Date(activeScheduleTime).toISOString() : undefined;
+      const delayMs = (parseInt(delaySeconds, 10) || 0) * 1000;
+      const metadata = attachments.length > 0 ? { attachments } : undefined;
 
       if (finalRecipients.length > 1) {
         // Bulk dispatch
@@ -268,6 +361,7 @@ export function ComposeModal({
           body,
           scheduledAt: scheduledIso,
           interEmailDelayMs: delayMs,
+          metadata,
         });
       } else {
         // Single dispatch
@@ -278,10 +372,13 @@ export function ComposeModal({
           body,
           scheduledAt: scheduledIso,
           delayMs: scheduledIso ? undefined : delayMs,
+          metadata,
         });
       }
 
+      // Success: trigger dashboard refresh & reset compose form completely
       onSuccess();
+      resetCompose();
       onClose();
     } catch (err: any) {
       setError(err.message || "Failed to schedule email.");
@@ -291,19 +388,22 @@ export function ComposeModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[92vh] border border-gray-100 animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+      <div className="bg-white dark:bg-slate-900 text-gray-900 dark:text-gray-100 rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[92vh] border border-gray-100 dark:border-slate-800 animate-in fade-in zoom-in-95 duration-150 transition-colors">
         {/* Header */}
-        <div className="flex items-center justify-between px-8 py-5 border-b border-gray-100">
+        <div className="flex items-center justify-between px-8 py-5 border-b border-gray-100 dark:border-slate-800">
           <div className="flex items-center space-x-3">
             <button
-              onClick={onClose}
-              className="p-1.5 -ml-1.5 rounded-full hover:bg-gray-100 text-gray-600 transition cursor-pointer"
+              onClick={() => {
+                resetCompose();
+                onClose();
+              }}
+              className="p-1.5 -ml-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-600 dark:text-gray-300 transition cursor-pointer"
               aria-label="Back"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <h2 className="text-base font-semibold text-gray-900">
+            <h2 className="text-base font-semibold text-gray-900 dark:text-white">
               Compose New Email
             </h2>
           </div>
@@ -390,6 +490,12 @@ export function ComposeModal({
                             <div className="text-[11px] text-gray-500 truncate mt-0.5">
                               Subject: {tpl.subject}
                             </div>
+                            {tpl.attachments && tpl.attachments.length > 0 && (
+                              <div className="text-[10px] text-emerald-700 font-medium flex items-center space-x-1 mt-1">
+                                <Paperclip className="w-2.5 h-2.5" />
+                                <span>{tpl.attachments.length} attachment{tpl.attachments.length === 1 ? "" : "s"}</span>
+                              </div>
+                            )}
                           </button>
                         );
                       })}
@@ -399,35 +505,41 @@ export function ComposeModal({
               )}
             </div>
 
+            {/* Attachment Trigger Button (Paperclip) */}
+            <input
+              type="file"
+              ref={attachmentInputRef}
+              onChange={handleAttachmentUpload}
+              className="hidden"
+              multiple
+            />
             <button
               type="button"
-              className="p-2 rounded-full hover:bg-gray-100 text-emerald-600 transition flex items-center cursor-pointer"
-              title="Attachments"
+              onClick={() => attachmentInputRef.current?.click()}
+              className="p-2 rounded-full hover:bg-gray-100 text-emerald-600 transition flex items-center cursor-pointer relative"
+              title="Attach file"
             >
               <Paperclip className="w-4 h-4" />
-              <span className="text-[10px] font-bold ml-0.5">1</span>
+              {attachments.length > 0 && (
+                <span className="text-[10px] font-bold ml-0.5 bg-emerald-100 text-emerald-800 rounded-full px-1.5 py-0.2">
+                  {attachments.length}
+                </span>
+              )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowSendLaterPopup(!showSendLaterPopup)}
-              className="p-2 rounded-full hover:bg-gray-100 text-emerald-600 transition cursor-pointer"
-              title="Schedule time"
-            >
-              <Clock className="w-4 h-4" />
-            </button>
-
-            {/* Send Later trigger button */}
+            {/* Send Later trigger button (Matches Figma Screenshot - direct Send button removed) */}
             <Button
               type="button"
               variant={scheduledAt ? "secondary" : "outline"}
               pill
               size="sm"
+              disabled={loading}
+              loading={loading}
               onClick={() => setShowSendLaterPopup(!showSendLaterPopup)}
               className={
                 scheduledAt
                   ? "bg-amber-50 border-amber-400 text-amber-800 font-semibold text-xs"
-                  : "border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold"
+                  : "border-emerald-600 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold px-4"
               }
             >
               {scheduledAt
@@ -440,22 +552,9 @@ export function ComposeModal({
                 : "Send Later"}
             </Button>
 
-            {/* Direct Send button */}
-            <Button
-              type="button"
-              disabled={loading}
-              loading={loading}
-              pill
-              size="sm"
-              onClick={() => handleSubmit()}
-              className="px-5 text-xs font-semibold"
-            >
-              Send
-            </Button>
-
-            {/* Send Later Floating Popup Card (Matches Screenshot 5) */}
+            {/* Send Later Floating Popup Card */}
             {showSendLaterPopup && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-xl shadow-xl border border-gray-100 p-4 z-50 text-xs">
+              <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-xl shadow-xl border border-gray-100 p-4 z-50 text-xs">
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="font-semibold text-gray-900">Send Later</h4>
                   <button
@@ -489,7 +588,7 @@ export function ComposeModal({
                     onClick={() => applyTomorrowAt(9)}
                     className="w-full text-left px-2 py-1.5 hover:bg-gray-50 rounded text-gray-700 transition"
                   >
-                    Tomorrow
+                    Tomorrow, 9:00 AM
                   </button>
                   <button
                     type="button"
@@ -514,29 +613,46 @@ export function ComposeModal({
                   </button>
                 </div>
 
-                <div className="flex items-center justify-end space-x-2 pt-2 border-t border-gray-100">
-                  <Button
+                <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="sm"
                     onClick={() => {
                       setScheduledAt("");
                       setShowSendLaterPopup(false);
+                      handleSubmit("");
                     }}
-                    className="text-gray-500 hover:text-gray-700 text-xs px-3 py-1"
+                    className="text-xs text-gray-600 hover:text-emerald-700 font-semibold underline px-1 cursor-pointer"
+                    title="Send immediately now without scheduling"
                   >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    pill
-                    onClick={() => setShowSendLaterPopup(false)}
-                    className="text-xs px-4 py-1 font-medium"
-                  >
-                    Done
-                  </Button>
+                    Send Now
+                  </button>
+
+                  <div className="flex items-center space-x-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowSendLaterPopup(false)}
+                      className="text-gray-500 hover:text-gray-700 text-xs px-2.5 py-1"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      pill
+                      disabled={loading}
+                      loading={loading}
+                      onClick={() => {
+                        setShowSendLaterPopup(false);
+                        handleSubmit();
+                      }}
+                      className="text-xs px-3.5 py-1 font-semibold"
+                    >
+                      {scheduledAt ? "Schedule & Confirm" : "Confirm"}
+                    </Button>
+                  </div>
                 </div>
               </div>
             )}
@@ -544,7 +660,7 @@ export function ComposeModal({
         </div>
 
         {/* Form Body */}
-        <div className="flex-1 overflow-y-auto px-8 py-6 space-y-4">
+        <div className="flex-1 overflow-y-auto px-8 py-6 pb-14 space-y-4">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -564,7 +680,7 @@ export function ComposeModal({
                 type="button"
                 onClick={clearAppliedTemplate}
                 className="text-xs text-rose-600 hover:text-rose-800 font-semibold hover:underline shrink-0 cursor-pointer flex items-center space-x-1"
-                title="Remove template and clear subject & body"
+                title="Remove template and clear subject, body & attachments"
               >
                 <RotateCcw className="w-3 h-3" />
                 <span>Remove &amp; Clear</span>
@@ -688,65 +804,119 @@ export function ComposeModal({
             />
           </div>
 
-          {/* Throttling Limits Configuration (Delay & Hourly Limit) */}
-          <div className="flex items-center space-x-6 text-xs text-gray-600 pt-1">
-            <div className="flex items-center space-x-2">
-              <span className="text-gray-500">Delay between 2 emails</span>
-              <div className="flex items-center">
-                <input
-                  type="number"
-                  min="0"
-                  value={delaySeconds}
-                  onChange={(e) => setDelaySeconds(e.target.value)}
-                  className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
-                />
-                <span className="ml-1 text-[11px] text-gray-400">sec</span>
-              </div>
+          {/* Throttling Limits Configuration (Delay & Hourly Limit - Exactly matching user screenshot) */}
+          <div className="flex items-center space-x-6 text-xs text-gray-700 pt-1">
+            <div className="flex items-center space-x-3">
+              <span className="font-medium text-gray-700">Delay between 2 emails</span>
+              <input
+                type="number"
+                min="0"
+                value={delaySeconds}
+                onChange={(e) => setDelaySeconds(e.target.value)}
+                placeholder="00"
+                className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
+              />
             </div>
 
-            <div className="flex items-center space-x-2">
-              <span className="text-gray-500">Hourly Limit</span>
-              <div className="flex items-center">
-                <input
-                  type="number"
-                  min="1"
-                  value={hourlyLimit}
-                  onChange={(e) => setHourlyLimit(e.target.value)}
-                  className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
-                />
-                <span className="ml-1 text-[11px] text-gray-400">/hr</span>
-              </div>
+            <div className="flex items-center space-x-3">
+              <span className="font-medium text-gray-700">Hourly Limit</span>
+              <input
+                type="number"
+                min="0"
+                value={hourlyLimit}
+                onChange={(e) => setHourlyLimit(e.target.value)}
+                placeholder="00"
+                className="w-14 px-2 py-1 text-center border border-gray-200 rounded-lg text-xs font-mono font-medium focus:outline-none focus:border-emerald-500"
+              />
             </div>
           </div>
 
-          {/* Rich Body Editor Container */}
-          <div className="rounded-2xl bg-gray-50/70 border border-gray-100 p-4 space-y-3 mt-4">
-            <textarea
-              rows={8}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Type your email message or load a template above..."
-              className="w-full bg-transparent text-gray-800 placeholder:text-gray-400 text-xs focus:outline-none resize-none leading-relaxed"
-            />
+          {/* Rich Body Editor Container (WYSIWYG Toolbar matching uploaded design) */}
+          <RichTextEditor
+            value={body}
+            onChange={setBody}
+            placeholder="Type Your Reply..."
+            minHeight="180px"
+          />
 
-            {/* Sample Image Thumbnail Preview (Figma Screenshot 1) */}
-            <div className="pt-2 border-t border-gray-200/50 flex items-center space-x-3">
-              <div className="relative group w-20 h-14 rounded-lg overflow-hidden border border-gray-200 bg-gray-100 shrink-0">
-                <img
-                  src="https://images.unsplash.com/photo-1595435934249-5df7ed86e1c0?auto=format&fit=crop&w=200&q=80"
-                  alt="Attachment preview"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
-                  <span className="text-[10px] text-white font-medium">1.2 MB</span>
-                </div>
+          {/* Large Attachment Preview Cards (Matches design in uploaded tennis player screenshot, no Cloudinary mention) */}
+          {(attachments.length > 0 || uploadingAttachment) && (
+            <div className="space-y-3 pt-3 border-t border-gray-100">
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span className="font-semibold text-gray-700 flex items-center space-x-1.5">
+                  <Paperclip className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Attachments ({attachments.length})</span>
+                </span>
+                {uploadingAttachment && (
+                  <span className="text-emerald-600 animate-pulse font-medium text-[11px]">
+                    Uploading attachment...
+                  </span>
+                )}
               </div>
-              <div className="text-[11px] text-gray-400">
-                <p className="font-medium text-gray-600">Tennis_Coach_Profile.png</p>
-                <p>1.2 MB attachment attached</p>
+
+              {/* Large cards grid */}
+              <div className="flex flex-wrap gap-4">
+                {attachments.map((att, idx) => {
+                  const isImage =
+                    att.contentType?.startsWith("image/") ||
+                    /\.(jpg|jpeg|png|gif|webp|svg)$/i.test(att.filename);
+
+                  return (
+                    <div
+                      key={`${att.url}-${idx}`}
+                      className="relative group w-48 rounded-2xl overflow-hidden border border-gray-200/90 bg-white shadow-xs hover:shadow-md hover:border-gray-300 transition shrink-0"
+                    >
+                      {/* Top Preview Section */}
+                      <div className="w-full h-28 bg-gray-100 overflow-hidden relative">
+                        {isImage ? (
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full h-full block cursor-pointer"
+                          >
+                            <img
+                              src={att.url}
+                              alt={att.filename}
+                              className="w-full h-full object-cover transition duration-200 group-hover:scale-105"
+                            />
+                          </a>
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-emerald-700 bg-emerald-50/70">
+                            <FileText className="w-8 h-8 mb-1 text-emerald-600" />
+                            <span className="text-[10px] font-semibold text-emerald-800 uppercase tracking-wider">
+                              {(att.filename.split(".").pop() || "FILE").slice(0, 4)}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Remove Attachment Button */}
+                        <button
+                          type="button"
+                          onClick={() => removeAttachment(idx)}
+                          className="absolute top-1.5 right-1.5 p-1 bg-black/60 hover:bg-rose-600 text-white rounded-full transition shadow-xs cursor-pointer opacity-80 group-hover:opacity-100"
+                          title="Remove attachment"
+                          aria-label={`Remove ${att.filename}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Bottom Details Section (White card with filename & size) */}
+                      <div className="p-3 bg-white">
+                        <p className="text-xs font-semibold text-gray-900 truncate">
+                          {att.filename}
+                        </p>
+                        <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
+                          {formatBytes(att.size)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

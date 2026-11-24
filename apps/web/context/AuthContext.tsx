@@ -7,7 +7,7 @@ import { api, type User, setAuthToken, getAuthToken } from "../lib/api";
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  loginWithGoogle: (idToken: string) => Promise<void>;
+  loginWithGoogle: (payload: string | { idToken?: string; accessToken?: string }) => Promise<void>;
   demoLogin: (email?: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -40,10 +40,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     loadUser();
   }, []);
 
-  const loginWithGoogle = async (idToken: string) => {
+  const loginWithGoogle = async (payload: string | { idToken?: string; accessToken?: string }) => {
     setLoading(true);
     try {
-      const res = await api.loginWithGoogle(idToken);
+      const res = await api.loginWithGoogle(payload);
       if (res.success && res.user) {
         setUser(res.user);
       }
@@ -66,7 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sub: `mock-${email.replace(/[^a-zA-Z0-9]/g, "-")}`,
         email,
         name,
-        picture: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80",
+        picture: undefined,
       };
 
       const mockIdToken = `${btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${btoa(

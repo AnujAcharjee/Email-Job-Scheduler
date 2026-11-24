@@ -9,12 +9,15 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config();
 
+const databaseUrl = process.env.DATABASE_URL?.trim();
+if (!databaseUrl) {
+  throw new Error("[Worker Config Error] Missing required critical environment variable: DATABASE_URL");
+}
+
 export const config = {
   nodeEnv: process.env.NODE_ENV || "development",
   isProduction: process.env.NODE_ENV === "production",
-  databaseUrl:
-    process.env.DATABASE_URL ||
-    "postgresql://postgres:postgrespassword@localhost:5432/email_scheduler",
+  databaseUrl,
   redisUrl: process.env.REDIS_URL || "redis://localhost:6379",
   redisHost: process.env.REDIS_HOST || "localhost",
   redisPort: parseInt(process.env.REDIS_PORT || "6379", 10),

@@ -22,6 +22,7 @@
     "@repo/db": "^0.0.0",
     "@repo/queue": "^0.0.0",
     "@repo/types": "^0.0.0",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

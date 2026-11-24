@@ -2,9 +2,10 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema/index.js";
 
-const rawUrl =
-  process.env.DATABASE_URL ||
-  "postgresql://postgres:postgrespassword@localhost:5432/email_scheduler";
+const rawUrl = process.env.DATABASE_URL?.trim();
+if (!rawUrl) {
+  throw new Error("[Database Error] Missing required critical environment variable: DATABASE_URL");
+}
 
 // Strip ?schema=... parameter if present (Prisma convention causes Postgres GUC error in postgres-js)
 const connectionString = rawUrl.replace(/[?&]schema=[^&]+/, "").replace(/\?$/, "");

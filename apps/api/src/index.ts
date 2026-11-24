@@ -12,14 +12,24 @@ import { elasticsearchService } from "./services/elasticsearch.js";
 
 const app = express();
 
+// Strictly allow only the configured frontend port
+const clientUrl = config.clientUrl || "http://localhost:3000";
+const allowedOrigins = [
+  clientUrl,
+  clientUrl.includes("localhost")
+    ? clientUrl.replace("localhost", "127.0.0.1")
+    : clientUrl.replace("127.0.0.1", "localhost"),
+];
+
 app.use(
   cors({
-    origin: config.clientUrl,
+    origin: allowedOrigins,
     credentials: true,
   })
 );
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
 app.use(requestLogger);
 
 // Health check route

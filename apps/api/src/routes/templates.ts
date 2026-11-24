@@ -43,7 +43,7 @@ templatesRouter.post("/", requireAuth, async (req: Request, res: Response): Prom
       return;
     }
 
-    const { name, subject, body, description } = validation.data;
+    const { name, subject, body, description, attachments } = validation.data;
     const userId = req.user!.id;
 
     const [template] = await db
@@ -54,6 +54,7 @@ templatesRouter.post("/", requireAuth, async (req: Request, res: Response): Prom
         subject,
         body,
         description: description || null,
+        attachments: attachments || null,
       })
       .returning();
 

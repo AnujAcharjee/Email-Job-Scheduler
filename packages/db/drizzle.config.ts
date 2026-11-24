@@ -3,13 +3,16 @@ import dotenv from "dotenv";
 
 dotenv.config({ path: "../../.env" });
 
+const dbUrl = process.env.DATABASE_URL?.trim();
+if (!dbUrl) {
+  throw new Error("[Drizzle Config Error] Missing required critical environment variable: DATABASE_URL");
+}
+
 export default defineConfig({
   schema: "./src/schema/index.ts",
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {
-    url: (process.env.DATABASE_URL || "postgresql://postgres:postgrespassword@localhost:5432/email_scheduler")
-      .replace(/[?&]schema=[^&]+/, "")
-      .replace(/\?$/, ""),
+    url: dbUrl.replace(/[?&]schema=[^&]+/, "").replace(/\?$/, ""),
   },
 });

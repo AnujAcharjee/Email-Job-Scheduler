@@ -88,6 +88,7 @@ export const emailTemplates = pgTable(
     subject: text("subject").notNull(),
     body: text("body").notNull(), // Supports variables like {{name}}
     description: text("description"),
+    attachments: jsonb("attachments"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

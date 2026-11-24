@@ -6,6 +6,8 @@ import {
   eq,
   and,
   desc,
+  asc,
+  sql,
   count,
   ilike,
   or,
@@ -19,8 +21,74 @@ import {
   type EmailStatus,
 } from "@repo/types";
 import { requireAuth } from "../middleware/auth.js";
+import { v2 as cloudinary } from "cloudinary";
+import { config } from "../config.js";
 
 export const emailsRouter = Router();
+
+/**
+ * POST /emails/upload-attachment
+ * Uploads an email attachment to Cloudinary (or fallback storage)
+ */
+emailsRouter.post("/upload-attachment", requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { filename, contentType, data } = req.body;
+    if (!data) {
+      res.status(400).json({ success: false, error: "No file data provided" });
+      return;
+    }
+
+    const cloudinaryUrl = config.cloudinaryUrl || process.env.CLOUDINARY_URL;
+
+    if (cloudinaryUrl) {
+      try {
+        const parsed = new URL(cloudinaryUrl);
+        cloudinary.config({
+          cloud_name: parsed.host,
+          api_key: parsed.username,
+          api_secret: parsed.password,
+        });
+      } catch {
+        cloudinary.config({
+          cloudinary_url: cloudinaryUrl,
+        });
+      }
+
+      const uploadResult = await cloudinary.uploader.upload(data, {
+        folder: "email_scheduler_attachments",
+        resource_type: "auto",
+        public_id: `${Date.now()}-${(filename || "attachment").replace(/[^a-zA-Z0-9.-]/g, "_")}`,
+      });
+
+      res.status(200).json({
+        success: true,
+        attachment: {
+          filename: filename || "attachment",
+          url: uploadResult.secure_url,
+          size: uploadResult.bytes || 0,
+          contentType: contentType || uploadResult.format,
+          provider: "cloudinary",
+        },
+      });
+      return;
+    }
+
+    // Seamless fallback when Cloudinary credentials aren't set in .env
+    const estimatedSize = Math.round((data.length * 3) / 4);
+    res.status(200).json({
+      success: true,
+      attachment: {
+        filename: filename || "attachment",
+        url: data,
+        size: estimatedSize,
+        contentType: contentType || "application/octet-stream",
+        provider: "embedded",
+      },
+    });
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message || "Failed to upload attachment" });
+  }
+});
 
 // Lazy-initialized BullMQ queue instance
 const emailQueue = createEmailQueue();
@@ -46,7 +114,14 @@ function calculateJobDelay(scheduledAt?: string | null, delayMs?: number | null)
  */
 async function fetchUserEmails(
   userId: string,
-  filter: { status?: EmailStatus | null; search?: string | null; page?: number; limit?: number }
+  filter: {
+    status?: EmailStatus | null;
+    search?: string | null;
+    page?: number;
+    limit?: number;
+    hasAttachments?: boolean | null;
+    sort?: "asc" | "desc" | null;
+  }
 ) {
   const page = filter.page || 1;
   const limit = filter.limit || 20;
@@ -55,6 +130,11 @@ async function fetchUserEmails(
   const conditions = [eq(emails.userId, userId)];
   if (filter.status) {
     conditions.push(eq(emails.status, filter.status));
+  }
+  if (filter.hasAttachments) {
+    conditions.push(
+      sql`(${emails.metadata}->'attachments') IS NOT NULL AND jsonb_typeof(${emails.metadata}->'attachments') = 'array' AND jsonb_array_length(${emails.metadata}->'attachments') > 0`
+    );
   }
   if (filter.search && filter.search.trim().length > 0) {
     const term = `%${filter.search.trim()}%`;
@@ -68,12 +148,14 @@ async function fetchUserEmails(
     );
   }
 
+  const orderByClause = filter.sort === "asc" ? asc(emails.createdAt) : desc(emails.createdAt);
+
   const [items, countResult] = await Promise.all([
     db
       .select()
       .from(emails)
       .where(and(...conditions))
-      .orderBy(desc(emails.createdAt))
+      .orderBy(orderByClause)
       .limit(limit)
       .offset(offset),
     db
@@ -228,7 +310,23 @@ emailsRouter.post("/schedule", requireAuth, async (req: Request, res: Response):
  */
 emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const validation = BulkScheduleEmailRequestSchema.safeParse(req.body);
+    let rawItems = req.body.emails;
+    if (!rawItems && Array.isArray(req.body.recipients)) {
+      const { sender, recipients, subject, body, scheduledAt, interEmailDelayMs, metadata } = req.body;
+      const baseDelay = calculateJobDelay(scheduledAt, undefined);
+      const interDelay = Number(interEmailDelayMs) || 0;
+      rawItems = recipients.map((recipient: string, index: number) => ({
+        sender,
+        recipient,
+        subject,
+        body,
+        scheduledAt,
+        delayMs: baseDelay + index * interDelay,
+        metadata,
+      }));
+    }
+
+    const validation = BulkScheduleEmailRequestSchema.safeParse({ emails: rawItems });
     if (!validation.success) {
       res.status(400).json({
         success: false,
@@ -239,64 +337,64 @@ emailsRouter.post("/bulk-schedule", requireAuth, async (req: Request, res: Respo
 
     const { emails: items } = validation.data;
     const userId = req.user!.id;
-    const scheduledResults = [];
+    const scheduledResults: { id: string; recipient: string; jobId?: string }[] = [];
 
-    for (const data of items) {
-      const delay = calculateJobDelay(data.scheduledAt, data.delayMs);
-      const initialStatus = delay > 0 ? "SCHEDULED" : "PENDING";
-      const scheduledDate = data.scheduledAt
-        ? new Date(data.scheduledAt)
-        : delay > 0
-        ? new Date(Date.now() + delay)
-        : new Date();
+    // Process in high-throughput database and BullMQ batches
+    const BATCH_SIZE = 250;
+    for (let i = 0; i < items.length; i += BATCH_SIZE) {
+      const chunk = items.slice(i, i + BATCH_SIZE);
+      const preparedBatch = chunk.map((data) => {
+        const delay = calculateJobDelay(data.scheduledAt, data.delayMs);
+        const initialStatus = delay > 0 ? "SCHEDULED" : "PENDING";
+        const scheduledDate = data.scheduledAt
+          ? new Date(data.scheduledAt)
+          : delay > 0
+          ? new Date(Date.now() + delay)
+          : new Date();
 
-      const [emailRecord] = await db
+        return {
+          delay,
+          value: {
+            userId,
+            senderEmail: data.sender,
+            recipient: data.recipient,
+            subject: data.subject,
+            body: data.body,
+            status: initialStatus as EmailStatus,
+            scheduledAt: scheduledDate,
+            metadata: data.metadata || null,
+          },
+        };
+      });
+
+      const insertedRecords = await db
         .insert(emails)
-        .values({
-          userId,
-          senderEmail: data.sender,
-          recipient: data.recipient,
-          subject: data.subject,
-          body: data.body,
-          status: initialStatus,
-          scheduledAt: scheduledDate,
-          metadata: data.metadata || null,
-        })
+        .values(preparedBatch.map((p) => p.value))
         .returning();
 
-      if (emailRecord) {
-        const job = await emailQueue.add(
-          "dispatch-email",
-          {
-            emailId: emailRecord.id,
-            sender: emailRecord.senderEmail,
-            recipient: emailRecord.recipient,
-            subject: emailRecord.subject,
-            body: emailRecord.body,
-            scheduledAt: emailRecord.scheduledAt?.toISOString(),
-            metadata: (emailRecord.metadata as Record<string, unknown>) || undefined,
-          },
-          {
-            jobId: emailRecord.id,
-            delay,
-          }
-        );
+      const jobsToEnqueue = insertedRecords.map((record, idx) => ({
+        name: "dispatch-email",
+        data: {
+          emailId: record.id,
+          sender: record.senderEmail,
+          recipient: record.recipient,
+          subject: record.subject,
+          body: record.body,
+          scheduledAt: record.scheduledAt?.toISOString(),
+          metadata: (record.metadata as Record<string, unknown>) || undefined,
+        },
+        opts: {
+          jobId: record.id,
+          delay: preparedBatch[idx]!.delay,
+        },
+      }));
 
-        await db.update(emails).set({ jobId: job.id }).where(eq(emails.id, emailRecord.id));
-        await elasticsearchService.indexEmail({
-          emailId: emailRecord.id,
-          userId: emailRecord.userId,
-          senderId: emailRecord.senderId,
-          senderEmail: emailRecord.senderEmail,
-          recipient: emailRecord.recipient,
-          subject: emailRecord.subject,
-          bodySnippet: emailRecord.body.slice(0, 300),
-          status: emailRecord.status as any,
-          scheduledAt: emailRecord.scheduledAt,
-          metadata: emailRecord.metadata as Record<string, any>,
-          indexedAt: new Date().toISOString(),
-        });
-        scheduledResults.push({ id: emailRecord.id, recipient: emailRecord.recipient, jobId: job.id });
+      const addedJobs = await emailQueue.addBulk(jobsToEnqueue);
+
+      for (let j = 0; j < insertedRecords.length; j++) {
+        const rec = insertedRecords[j]!;
+        const job = addedJobs[j];
+        scheduledResults.push({ id: rec.id, recipient: rec.recipient, jobId: job?.id });
       }
     }
 
@@ -373,10 +471,12 @@ emailsRouter.get("/", requireAuth, async (req: Request, res: Response): Promise<
       return;
     }
 
-    const { status, search, page, limit } = validation.data;
+    const { status, search, page, limit, hasAttachments, sort } = validation.data;
     const result = await fetchUserEmails(req.user!.id, {
       status: (status as EmailStatus) || null,
       search: search || null,
+      hasAttachments: hasAttachments ?? null,
+      sort: sort ?? null,
       page,
       limit,
     });
@@ -399,11 +499,28 @@ emailsRouter.get("/search", requireAuth, async (req: Request, res: Response): Pr
     const search = typeof req.query.q === "string" ? req.query.q : typeof req.query.search === "string" ? req.query.search : undefined;
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 20;
+    const status = (req.query.status as EmailStatus) || undefined;
+    const hasAttachments = req.query.hasAttachments === "true" ? true : req.query.hasAttachments === "false" ? false : undefined;
+    const sort = req.query.sort === "asc" ? "asc" : req.query.sort === "desc" ? "desc" : undefined;
 
     // 1. Try Elasticsearch full-text fuzzy search first if query string is present
     if (search) {
-      const esHits = await elasticsearchService.searchEmails(req.user!.id, search);
+      let esHits = await elasticsearchService.searchEmails(req.user!.id, search);
       if (esHits && esHits.length > 0) {
+        if (status) {
+          esHits = esHits.filter((e) => e.status === status);
+        }
+        if (hasAttachments) {
+          esHits = esHits.filter(
+            (e) => Array.isArray((e.metadata as any)?.attachments) && (e.metadata as any).attachments.length > 0
+          );
+        }
+        if (sort === "asc") {
+          esHits.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        } else {
+          esHits.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        }
+
         res.status(200).json({
           success: true,
           source: "elasticsearch",
@@ -423,6 +540,9 @@ emailsRouter.get("/search", requireAuth, async (req: Request, res: Response): Pr
     // 2. Fallback to PostgreSQL ILIKE search
     const result = await fetchUserEmails(req.user!.id, {
       search,
+      status: status || null,
+      hasAttachments: hasAttachments ?? null,
+      sort: sort ?? null,
       page,
       limit,
     });

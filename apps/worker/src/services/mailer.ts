@@ -5,6 +5,11 @@ export interface SendEmailOptions {
   to: string;
   subject: string;
   body: string;
+  attachments?: Array<{
+    filename: string;
+    path: string;
+    contentType?: string;
+  }>;
   smtpConfig?: {
     host?: string | null;
     port?: number | null;
@@ -69,12 +74,21 @@ export async function sendEmail(
   // Determine if body is HTML or plain text
   const isHtml = /<\/?[a-z][\s\S]*>/i.test(options.body);
 
+  // Map attachments with both path and href for maximum Nodemailer compatibility
+  const preparedAttachments = options.attachments?.map((att) => ({
+    filename: att.filename,
+    path: att.path,
+    href: att.path,
+    contentType: att.contentType,
+  }));
+
   const info = await transporter.sendMail({
     from: senderAddress,
     to: options.to,
     subject: options.subject,
     text: isHtml ? undefined : options.body,
     html: isHtml ? options.body : undefined,
+    attachments: preparedAttachments,
   });
 
   const previewUrl = nodemailer.getTestMessageUrl(info);

@@ -63,6 +63,7 @@ export const EmailTemplateRecordSchema = z.object({
   subject: z.string().trim().min(1, "Subject is required"),
   body: z.string().min(1, "Body is required"),
   description: z.string().trim().nullish(),
+  attachments: z.array(z.record(z.string(), z.unknown())).nullish(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
@@ -73,6 +74,7 @@ export const CreateEmailTemplateSchema = z.object({
   subject: z.string().trim().min(1, "Subject is required"),
   body: z.string().min(1, "Body is required"),
   description: z.string().trim().nullish(),
+  attachments: z.array(z.record(z.string(), z.unknown())).nullish(),
 });
 export type CreateEmailTemplate = z.infer<typeof CreateEmailTemplateSchema>;
 

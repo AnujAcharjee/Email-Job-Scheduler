@@ -139,12 +139,33 @@ export async function processEmailJob(
   await rateLimiter.applyInterEmailDelay(senderId, minDelayMs);
 
   try {
-    // 5. Send email via Ethereal SMTP
+    const metadata = (emailRecord.metadata || {}) as Record<string, any>;
+    const rawAttachments = Array.isArray(metadata.attachments)
+      ? metadata.attachments
+      : Array.isArray(job.data.metadata?.attachments)
+      ? job.data.metadata.attachments
+      : [];
+
+    const attachments = rawAttachments.map((att: any) => ({
+      filename: att.filename || att.name || "attachment",
+      path: att.url || att.path,
+      contentType: att.contentType || att.type,
+    }));
+
+    if (attachments.length > 0) {
+      console.log(
+        `[Worker] Email ${emailRecord.id} has ${attachments.length} attachment(s):`,
+        attachments.map((a) => a.filename).join(", ")
+      );
+    }
+
+    // 5. Send email via Ethereal SMTP with attachments
     const mailResult = await sendEmail({
       from: emailRecord.senderEmail,
       to: emailRecord.recipient,
       subject: emailRecord.subject,
       body: emailRecord.body,
+      attachments: attachments.length > 0 ? attachments : undefined,
       smtpConfig: senderRecord
         ? {
             host: senderRecord.smtpHost,

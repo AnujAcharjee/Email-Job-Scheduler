@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Star } from "lucide-react";
+import { Star, Paperclip } from "lucide-react";
 import { Badge } from "@repo/ui";
 import type { EmailRecord } from "../lib/api";
 
@@ -34,13 +34,13 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
   return (
     <div
       onClick={onClick}
-      className="group flex items-center justify-between px-6 py-3.5 border-b border-gray-100 hover:bg-gray-50/70 transition cursor-pointer text-xs"
+      className="group flex items-center justify-between px-6 py-3.5 border-b border-gray-100 dark:border-slate-800/80 hover:bg-gray-50/70 dark:hover:bg-slate-900/60 transition cursor-pointer text-xs"
     >
       <div className="flex items-center space-x-4 min-w-0 flex-1 mr-4">
         {/* Recipient */}
         <div className="w-36 shrink-0 truncate">
-          <span className="font-semibold text-gray-900">To: </span>
-          <span className="text-gray-700 font-medium">{email.recipient}</span>
+          <span className="font-semibold text-gray-900 dark:text-gray-100">To: </span>
+          <span className="text-gray-700 dark:text-gray-300 font-medium">{email.recipient}</span>
         </div>
 
         {/* Status Badge from @repo/ui */}
@@ -57,11 +57,14 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
         </div>
 
         {/* Subject & Preview Snippet */}
-        <div className="truncate flex-1">
-          <span className="font-semibold text-gray-900 mr-1.5">
+        <div className="truncate flex-1 flex items-center min-w-0">
+          {Array.isArray(email.metadata?.attachments) && email.metadata.attachments.length > 0 && (
+            <Paperclip className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mr-1.5" />
+          )}
+          <span className="font-semibold text-gray-900 dark:text-gray-100 mr-1.5 truncate">
             {email.subject || "(No Subject)"}
           </span>
-          <span className="text-gray-400 font-normal">
+          <span className="text-gray-400 dark:text-gray-500 font-normal truncate">
             — {(email.body || "").replace(/<[^>]*>?/gm, "").slice(0, 100)}
           </span>
         </div>
@@ -73,7 +76,7 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
           e.stopPropagation();
           setStarred(!starred);
         }}
-        className="shrink-0 text-gray-300 hover:text-amber-400 transition p-1"
+        className="shrink-0 text-gray-300 dark:text-gray-600 hover:text-amber-400 dark:hover:text-amber-400 transition p-1 cursor-pointer"
         aria-label="Star email"
       >
         <Star

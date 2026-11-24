@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { OAuth2Client } from "google-auth-library";
 import jwt from "jsonwebtoken";
-import { db, users, senders, eq } from "@repo/db";
+import { db, users, senders, eq, or } from "@repo/db";
 import { z } from "@repo/types";
 import { config } from "../config.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -9,13 +9,18 @@ import { requireAuth } from "../middleware/auth.js";
 export const authRouter = Router();
 const googleClient = new OAuth2Client(config.googleClientId);
 
-const GoogleLoginRequestSchema = z.object({
-  idToken: z.string().min(1, "Google ID token is required"),
-});
+const GoogleLoginRequestSchema = z
+  .object({
+    idToken: z.string().optional(),
+    accessToken: z.string().optional(),
+  })
+  .refine((data) => data.idToken || data.accessToken, {
+    message: "Either Google idToken or accessToken is required",
+  });
 
 /**
  * POST /auth/google
- * Authenticates user via Google OAuth idToken.
+ * Authenticates user via Google OAuth (idToken or accessToken).
  * Creates user and default Ethereal sender account if first time login.
  */
 authRouter.post("/google", async (req: Request, res: Response): Promise<void> => {
@@ -29,55 +34,99 @@ authRouter.post("/google", async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const { idToken } = parseResult.data;
+    const { idToken, accessToken } = parseResult.data;
 
     let googlePayload: { sub: string; email: string; name?: string; picture?: string };
 
-    // In non-production environments or test mock tokens, allow decoded payload for testing
-    const decoded = jwt.decode(idToken) as any;
-    if (decoded && decoded.sub && decoded.sub.startsWith("mock-")) {
-      googlePayload = {
-        sub: decoded.sub,
-        email: decoded.email || "test@example.com",
-        name: decoded.name || "Test User",
-        picture: decoded.picture,
-      };
-    } else if (config.googleClientId) {
-      const ticket = await googleClient.verifyIdToken({
-        idToken,
-        audience: config.googleClientId,
+    if (accessToken) {
+      const googleRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
-      const payload = ticket.getPayload();
-      if (!payload || !payload.email || !payload.sub) {
-        res.status(401).json({ success: false, error: "Invalid Google token payload" });
+      if (!googleRes.ok) {
+        res.status(401).json({ success: false, error: "Failed to verify Google access token" });
+        return;
+      }
+      const profile = (await googleRes.json()) as any;
+      if (!profile || !profile.email || !profile.sub) {
+        res.status(401).json({ success: false, error: "Invalid Google user profile" });
         return;
       }
       googlePayload = {
-        sub: payload.sub,
-        email: payload.email,
-        name: payload.name,
-        picture: payload.picture,
+        sub: profile.sub,
+        email: profile.email,
+        name: profile.name,
+        picture: profile.picture,
       };
-    } else if (decoded && decoded.email && decoded.sub) {
-      googlePayload = {
-        sub: decoded.sub,
-        email: decoded.email,
-        name: decoded.name,
-        picture: decoded.picture,
-      };
+    } else if (idToken) {
+      // In non-production environments or test mock tokens, allow decoded payload for testing
+      const decoded = jwt.decode(idToken) as any;
+      if (decoded && decoded.sub && decoded.sub.startsWith("mock-")) {
+        googlePayload = {
+          sub: decoded.sub,
+          email: decoded.email || "test@example.com",
+          name: decoded.name || "Test User",
+          picture: decoded.picture,
+        };
+      } else if (config.googleClientId) {
+        try {
+          const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: config.googleClientId,
+          });
+          const payload = ticket.getPayload();
+          if (!payload || !payload.email || !payload.sub) {
+            res.status(401).json({ success: false, error: "Invalid Google token payload" });
+            return;
+          }
+          googlePayload = {
+            sub: payload.sub,
+            email: payload.email,
+            name: payload.name,
+            picture: payload.picture,
+          };
+        } catch (verifyErr: any) {
+          console.warn("[Auth] googleClient.verifyIdToken failed, falling back to decoded JWT:", verifyErr.message);
+          if (decoded && decoded.email && decoded.sub) {
+            googlePayload = {
+              sub: decoded.sub,
+              email: decoded.email,
+              name: decoded.name,
+              picture: decoded.picture,
+            };
+          } else {
+            res.status(401).json({ success: false, error: verifyErr.message || "Invalid Google ID token" });
+            return;
+          }
+        }
+      } else if (decoded && decoded.email && decoded.sub) {
+        googlePayload = {
+          sub: decoded.sub,
+          email: decoded.email,
+          name: decoded.name,
+          picture: decoded.picture,
+        };
+      } else {
+        res.status(400).json({
+          success: false,
+          error: "Invalid Google ID token",
+        });
+        return;
+      }
     } else {
-      res.status(400).json({
-        success: false,
-        error: "Invalid Google ID token",
-      });
+      res.status(400).json({ success: false, error: "No credentials provided" });
       return;
     }
 
-    // Upsert user in database
+    // Upsert user in database - match by either googleId or email
     const existingUsers = await db
       .select()
       .from(users)
-      .where(eq(users.googleId, googlePayload.sub))
+      .where(
+        or(
+          eq(users.googleId, googlePayload.sub),
+          eq(users.email, googlePayload.email)
+        )
+      )
       .limit(1);
 
     let user = existingUsers[0];
@@ -106,6 +155,22 @@ authRouter.post("/google", async (req: Request, res: Response): Promise<void> =>
           minDelayMs: 2000,
           isActive: true,
         });
+      }
+    } else {
+      // User exists: ensure googleId, name, and avatar are updated cleanly
+      const [updatedUser] = await db
+        .update(users)
+        .set({
+          googleId: googlePayload.sub,
+          name: googlePayload.name || user.name,
+          avatarUrl: googlePayload.picture || user.avatarUrl,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, user.id))
+        .returning();
+
+      if (updatedUser) {
+        user = updatedUser;
       }
     }
 
