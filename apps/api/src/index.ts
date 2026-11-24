@@ -7,6 +7,7 @@ import { authRouter } from "./routes/auth.js";
 import { emailsRouter } from "./routes/emails.js";
 import { slackRouter } from "./routes/slack.js";
 import { queueRouter } from "./routes/queue.js";
+import { templatesRouter } from "./routes/templates.js";
 
 const app = express();
 
@@ -79,6 +80,7 @@ app.use("/auth", authRouter);
 app.use("/emails", emailsRouter);
 app.use("/slack", slackRouter);
 app.use("/queue", queueRouter);
+app.use("/templates", templatesRouter);
 
 // 404 & Centralized Error Handler
 app.use(notFoundHandler);
