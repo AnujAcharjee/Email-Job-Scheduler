@@ -67,6 +67,7 @@ export interface EmailTemplate {
   body: string;
   description?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
 }
 
 // Token helper
@@ -257,6 +258,30 @@ export const api = {
     return request<{ success: boolean; template: EmailTemplate }>("/templates", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+
+  async updateTemplate(
+    id: string,
+    payload: {
+      name?: string;
+      subject?: string;
+      body?: string;
+      description?: string;
+    }
+  ) {
+    return request<{ success: boolean; message: string; template: EmailTemplate }>(
+      `/templates/${id}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async deleteTemplate(id: string) {
+    return request<{ success: boolean; message: string }>(`/templates/${id}`, {
+      method: "DELETE",
     });
   },
 };

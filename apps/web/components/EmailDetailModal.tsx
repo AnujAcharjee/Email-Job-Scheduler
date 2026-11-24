@@ -33,7 +33,8 @@ export function EmailDetailModal({ email, onBack }: EmailDetailModalProps) {
     });
   };
 
-  const isHtml = /<\/?[a-z][\s\S]*>/i.test(email.body);
+  const senderEmail = email.senderEmail || "sender@domain.io";
+  const isHtml = /<\/?[a-z][\s\S]*>/i.test(email.body || "");
 
   return (
     <div className="flex-1 flex flex-col bg-white overflow-y-auto">
@@ -48,7 +49,7 @@ export function EmailDetailModal({ email, onBack }: EmailDetailModalProps) {
             <ArrowLeft className="w-4 h-4" />
           </button>
           <h2 className="text-base font-semibold text-gray-900 truncate">
-            {email.subject}
+            {email.subject || "(No Subject)"}
           </h2>
         </div>
 
@@ -78,15 +79,15 @@ export function EmailDetailModal({ email, onBack }: EmailDetailModalProps) {
         <div className="flex items-start justify-between">
           <div className="flex items-start space-x-3">
             <div className="w-10 h-10 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold text-sm shrink-0">
-              {email.senderEmail[0]?.toUpperCase() || "S"}
+              {senderEmail[0]?.toUpperCase() || "S"}
             </div>
             <div>
               <div className="flex items-center space-x-2">
                 <span className="font-semibold text-gray-900 text-sm">
-                  {email.senderEmail.split("@")[0]}
+                  {senderEmail.split("@")[0]}
                 </span>
                 <span className="text-xs text-gray-500">
-                  &lt;{email.senderEmail}&gt;
+                  &lt;{senderEmail}&gt;
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">

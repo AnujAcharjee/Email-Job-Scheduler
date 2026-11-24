@@ -59,10 +59,10 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
         {/* Subject & Preview Snippet */}
         <div className="truncate flex-1">
           <span className="font-semibold text-gray-900 mr-1.5">
-            {email.subject}
+            {email.subject || "(No Subject)"}
           </span>
           <span className="text-gray-400 font-normal">
-            — {email.body.replace(/<[^>]*>?/gm, "").slice(0, 100)}
+            — {(email.body || "").replace(/<[^>]*>?/gm, "").slice(0, 100)}
           </span>
         </div>
       </div>
