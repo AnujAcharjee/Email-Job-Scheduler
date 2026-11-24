@@ -29,6 +29,10 @@ export class ElasticsearchService {
         node: config.elasticsearchNode,
         maxRetries: 2,
         requestTimeout: 3000,
+        headers: {
+          accept: "application/vnd.elasticsearch+json; compatible-with=8",
+          "content-type": "application/vnd.elasticsearch+json; compatible-with=8",
+        },
       });
     } catch (err: any) {
       console.warn(`[Elasticsearch] Initialization failed: ${err.message}`);
@@ -73,7 +77,7 @@ export class ElasticsearchService {
     } catch (error: any) {
       if (!this.hasWarned) {
         console.warn(
-          `[Elasticsearch] Service unavailable at ${config.elasticsearchNode}: fallback to PostgreSQL search.`
+          `[Elasticsearch] Service unavailable at ${config.elasticsearchNode} (${error.message}): fallback to PostgreSQL search.`
         );
         this.hasWarned = true;
       }
@@ -92,6 +96,7 @@ export class ElasticsearchService {
       await this.client.index({
         index: config.elasticsearchIndex,
         id: doc.emailId,
+        refresh: true,
         document: {
           ...doc,
           indexedAt: doc.indexedAt || new Date().toISOString(),
