@@ -160,7 +160,19 @@ export function EmailDetailModal({ email, onBack }: EmailDetailModalProps) {
                 <Badge variant="failed">Failed</Badge>
               )}
               {email.status === "RATE_LIMITED" && (
-                <Badge variant="rate_limited">Rate Limited</Badge>
+                <Badge variant="rate_limited">
+                  Rate Limited
+                  {email.scheduledAt
+                    ? ` · Rescheduled for ${new Date(email.scheduledAt).toLocaleString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                        second: "2-digit",
+                        hour12: true,
+                      })}`
+                    : ""}
+                </Badge>
               )}
             </div>
           </div>

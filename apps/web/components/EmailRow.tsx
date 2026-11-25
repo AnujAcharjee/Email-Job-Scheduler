@@ -53,7 +53,11 @@ export function EmailRow({ email, onClick }: EmailRowProps) {
 
           {isFailed && <Badge variant="failed">Failed</Badge>}
 
-          {isRateLimited && <Badge variant="rate_limited">Rate Limited</Badge>}
+          {isRateLimited && (
+            <Badge variant="rate_limited">
+              Rate Limited{email.scheduledAt ? ` · ${formatBadgeTime(email.scheduledAt)}` : ""}
+            </Badge>
+          )}
         </div>
 
         {/* Subject & Preview Snippet */}
