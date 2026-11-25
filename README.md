@@ -148,7 +148,7 @@ A distributed, reliable email scheduling and dispatch system built with Node.js,
     </tr>
     <tr>
       <td><b>Slack Alert Settings</b></td>
-      <td>Configuration interface to input and test Slack webhook endpoints.</td>
+      <td>One-click Slack OAuth 2.0 connection (<code>incoming-webhook</code> scope) to authorize a workspace and channel, with live test notifications.</td>
     </tr>
     <tr>
       <td><b>Light / Dark Theme</b></td>
@@ -169,6 +169,16 @@ To configure your environment:
    cp .env.example .env
    ```
 2. Open `.env` and fill in any customized values. Each variable inside [`.env.example`](./.env.example) contains detailed inline comments explaining its purpose, accepted values, default fallbacks, and whether it is required or optional.
+
+### Slack OAuth Setup (Local Development)
+To enable the 1-click **Connect Slack** OAuth flow in **Slack Alerts**:
+1. Create a Slack App at [api.slack.com/apps](https://api.slack.com/apps), enable **Incoming Webhooks**, and copy your **Client ID** and **Client Secret** into `.env` (`SLACK_CLIENT_ID` and `SLACK_CLIENT_SECRET`).
+2. Because Slack OAuth v2 requires an `https://` redirect URL, expose port `4000` using an HTTPS tunnel such as ngrok:
+   ```bash
+   ngrok http 4000
+   ```
+3. Set `SLACK_REDIRECT_URI=https://<your-ngrok-domain>/slack/callback` in `.env` and add that same URL under **OAuth & Permissions → Redirect URLs** in your Slack App settings.
+4. Restart the API service (`docker compose up -d api` or `npm run dev`).
 
 
 ---

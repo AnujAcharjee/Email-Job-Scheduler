@@ -143,6 +143,7 @@ export const slackConnections = pgTable(
       .unique(),
     webhookUrl: text("webhook_url").notNull(),
     channelName: varchar("channel_name", { length: 255 }),
+    workspaceName: varchar("workspace_name", { length: 255 }),
     rateLimitAlerts: boolean("rate_limit_alerts").default(true).notNull(),
     failureAlerts: boolean("failure_alerts").default(true).notNull(),
     isActive: boolean("is_active").default(true).notNull(),

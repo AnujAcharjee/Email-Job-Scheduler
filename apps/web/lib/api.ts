@@ -70,9 +70,15 @@ export interface QueueMetrics {
 
 export interface SlackStatus {
   connected: boolean;
-  channel?: string | null;
-  rateLimitAlerts?: boolean;
-  failureAlerts?: boolean;
+  oauthConfigured?: boolean;
+  connection?: {
+    id: string;
+    channelName?: string | null;
+    workspaceName?: string | null;
+    rateLimitAlerts?: boolean;
+    failureAlerts?: boolean;
+    isActive?: boolean;
+  } | null;
 }
 
 export interface EmailTemplate {
@@ -280,6 +286,10 @@ export const api = {
   // Slack
   async getSlackStatus() {
     return request<SlackStatus & { success: boolean }>("/slack/status");
+  },
+
+  async getSlackOAuthUrl() {
+    return request<{ success: boolean; url: string }>("/slack/oauth/url");
   },
 
   async connectSlack(webhookUrl: string, channelName?: string) {

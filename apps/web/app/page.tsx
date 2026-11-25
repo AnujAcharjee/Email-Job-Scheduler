@@ -19,6 +19,16 @@ export default function DashboardPage() {
   const { user, loading: authLoading } = useAuth();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("scheduled");
+
+  // Open requested tab from URL query params (e.g., ?tab=slack after OAuth redirect)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (tab === "slack" || tab === "scheduled" || tab === "sent" || tab === "templates" || tab === "senders" || tab === "queue") {
+      setActiveTab(tab);
+    }
+  }, []);
   const [emails, setEmails] = useState<EmailRecord[]>([]);
   const [stats, setStats] = useState<EmailStats | null>(null);
   const [loadingEmails, setLoadingEmails] = useState(false);
