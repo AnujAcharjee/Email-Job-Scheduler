@@ -23,15 +23,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async function loadUser() {
       try {
         const token = getAuthToken();
+        const cachedUserStr = typeof window !== "undefined" ? localStorage.getItem("user_profile") : null;
+        if (cachedUserStr) {
+          try {
+            setUser(JSON.parse(cachedUserStr));
+          } catch {}
+        }
+
         if (token) {
           const res = await api.getMe();
           if (res.success && res.user) {
             setUser(res.user);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("user_profile", JSON.stringify(res.user));
+            }
           }
         }
-      } catch {
-        setAuthToken(null);
-        setUser(null);
+      } catch (err: any) {
+        // Only clear token if the server explicitly returned an auth error (401 / Invalid token).
+        // If the server is offline or restarting (Failed to fetch), preserve the cached session.
+        const errorMessage = String(err?.message || "");
+        const isAuthError =
+          errorMessage.includes("401") ||
+          errorMessage.toLowerCase().includes("unauthorized") ||
+          errorMessage.toLowerCase().includes("invalid");
+
+        if (isAuthError) {
+          setAuthToken(null);
+          setUser(null);
+          if (typeof window !== "undefined") {
+            localStorage.removeItem("user_profile");
+          }
+        } else {
+          console.warn("[Auth] Server temporarily unreachable, preserving session token and cached user.");
+        }
       } finally {
         setLoading(false);
       }
@@ -46,6 +71,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await api.loginWithGoogle(payload);
       if (res.success && res.user) {
         setUser(res.user);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("user_profile", JSON.stringify(res.user));
+        }
       }
     } finally {
       setLoading(false);
@@ -76,6 +104,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await api.loginWithGoogle(mockIdToken);
       if (res.success && res.user) {
         setUser(res.user);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("user_profile", JSON.stringify(res.user));
+        }
       }
     } finally {
       setLoading(false);
@@ -87,6 +118,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.logout();
       setUser(null);
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("user_profile");
+      }
     } finally {
       setLoading(false);
     }
