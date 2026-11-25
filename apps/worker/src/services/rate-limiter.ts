@@ -72,6 +72,59 @@ export class RateLimiterService {
   }
 
   /**
+   * Atomically reserves a rate limit slot upfront to prevent race conditions
+   * across concurrent worker jobs. If the limit is exceeded, immediately
+   * decrements the counter back and returns allowed: false with retryAfterMs.
+   */
+  public async reserveRateLimit(
+    senderId: string,
+    hourlyLimit: number
+  ): Promise<{
+    allowed: boolean;
+    currentCount: number;
+    limit: number;
+    retryAfterMs?: number;
+  }> {
+    const key = this.getHourlyKey(senderId);
+    const count = await this.redis.incr(key);
+
+    if (count === 1) {
+      await this.redis.expire(key, 7200); // 2 hours TTL for safety
+    }
+
+    if (count > hourlyLimit) {
+      // Revert reservation because quota has been exhausted
+      await this.redis.decr(key);
+      const retryAfterMs = this.getMsUntilNextHour();
+      return {
+        allowed: false,
+        currentCount: count - 1,
+        limit: hourlyLimit,
+        retryAfterMs,
+      };
+    }
+
+    return {
+      allowed: true,
+      currentCount: count,
+      limit: hourlyLimit,
+    };
+  }
+
+  /**
+   * Decrements the sent count in case email dispatch fails, releasing the reserved slot.
+   */
+  public async decrementCount(senderId: string): Promise<number> {
+    const key = this.getHourlyKey(senderId);
+    const count = await this.redis.decr(key);
+    if (count < 0) {
+      await this.redis.set(key, "0", "EX", 7200);
+      return 0;
+    }
+    return count;
+  }
+
+  /**
    * Increments the sent count for the sender in the current hourly window.
    */
   public async incrementCount(senderId: string): Promise<number> {

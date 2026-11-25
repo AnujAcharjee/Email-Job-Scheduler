@@ -83,8 +83,8 @@ export async function processEmailJob(
   const hourlyLimit = senderRecord ? senderRecord.hourlyLimit : 50;
   const minDelayMs = senderRecord ? senderRecord.minDelayMs : 2000;
 
-  // 3. Enforce sender's hourly limit
-  const rateLimitStatus = await rateLimiter.checkRateLimit(senderId, hourlyLimit);
+  // 3. Atomically reserve slot in sender's hourly limit (prevents concurrency race conditions)
+  const rateLimitStatus = await rateLimiter.reserveRateLimit(senderId, hourlyLimit);
 
   if (!rateLimitStatus.allowed) {
     const retryAfterMs = rateLimitStatus.retryAfterMs || 60000;
@@ -182,9 +182,6 @@ export async function processEmailJob(
     const previewUrl =
       typeof mailResult.previewUrl === "string" ? mailResult.previewUrl : undefined;
 
-    // Increment sender hourly counter in Redis
-    await rateLimiter.incrementCount(senderId);
-
     // 6. Update PostgreSQL status to SENT
     await db
       .update(emails)
@@ -244,6 +241,13 @@ export async function processEmailJob(
     };
   } catch (error: any) {
     console.error(`[Worker] Error sending email ${emailId}:`, error);
+
+    // Rollback atomic rate limit reservation on failure so failed sends don't eat quota
+    try {
+      await rateLimiter.decrementCount(senderId);
+    } catch (err: any) {
+      console.warn(`[Worker] Failed to decrement rate limit counter on error:`, err.message);
+    }
 
     const isFinalAttempt =
       (job.attemptsMade || 0) + 1 >= (job.opts.attempts || 3);
